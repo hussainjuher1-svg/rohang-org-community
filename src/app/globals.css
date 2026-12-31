@@ -1341,7 +1341,7 @@ th {
   height: 24px;
 }
 
-.v9-shell > nav button {
+.v9-nav-items button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1354,19 +1354,19 @@ th {
   white-space: nowrap;
 }
 
-.v9-shell > nav button.on {
+.v9-nav-items button.on {
   background: var(--text);
   color: var(--panel);
 }
 
-.v9-shell > nav button em,
-.v9-shell > nav button kbd {
+.v9-nav-items button em,
+.v9-nav-items button kbd {
   margin-left: auto;
   font-size: 11px;
   opacity: .7;
 }
 
-.v9-shell > nav button.end {
+.v9-nav-items button.end {
   margin-top: auto;
 }
 
@@ -2254,12 +2254,14 @@ th {
     position: sticky;
     top: 0;
     z-index: 30;
+    width: 100%;
     height: auto;
     max-height: 100vh;
     flex-direction: column;
     border-radius: 0;
     padding: 8px 12px;
     overflow-y: auto;
+    overflow-x: hidden;
   }
   .v9-shell .brand {
     margin-bottom: 0;
@@ -2274,12 +2276,19 @@ th {
   }
   .v9-nav-items {
     display: none;
+    width: 100%;
     padding: 10px 4px 6px;
     border-top: 1px solid var(--line);
     margin-top: 8px;
   }
   .v9-shell > nav.nav-open .v9-nav-items {
     display: flex;
+    flex-direction: column;
+  }
+  .v9-nav-items button {
+    width: 100%;
+    white-space: normal;
+    text-align: left;
   }
   .v9-shell > main {
     border-radius: 0;
@@ -2308,11 +2317,11 @@ th {
 }
 
 @media (max-width: 860px) {
-  .shell {
+  .shell:not(.v9-shell) {
     grid-template-columns: 1fr;
     padding: 0;
   }
-  .shell nav {
+  .shell:not(.v9-shell) nav {
     position: sticky;
     top: 0;
     z-index: 20;
@@ -2321,10 +2330,10 @@ th {
     overflow-x: auto;
     border-radius: 0;
   }
-  .shell nav small {
+  .shell:not(.v9-shell) nav small {
     display: none;
   }
-  .shell main {
+  .shell:not(.v9-shell) main {
     border-radius: 0;
   }
   .pics {
