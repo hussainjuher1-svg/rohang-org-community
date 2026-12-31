@@ -1,46 +1,100 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+
+type ScenarioKey = 'roof' | 'clinic' | 'school';
+
+const SCENARIOS: Array<{
+  key: ScenarioKey;
+  label: string;
+  tags: string[];
+  cards: Array<{ icon: string; title: string; sub: string; featured?: boolean }>;
+}> = [
+  {
+    key: 'roof',
+    label: 'roof',
+    tags: ['Shelter and fire', 'High priority'],
+    cards: [
+      { icon: '🌧️', title: 'Rain getting in', sub: 'Block A' },
+      { icon: '🪵', title: 'Tarpaulin needed', sub: 'Block A' },
+      { icon: '🏠', title: 'Roof damaged', sub: 'Urgent · 24h clock', featured: true },
+      { icon: '🔥', title: 'Cooking area check', sub: 'Fire safety' },
+      { icon: '🛡️', title: 'Older person at home', sub: 'Priority visit' },
+    ],
+  },
+  {
+    key: 'clinic',
+    label: 'clinic',
+    tags: ['Health', 'Referral'],
+    cards: [
+      { icon: '🩺', title: 'Clinic hours', sub: 'Block C' },
+      { icon: '🚶', title: 'Escort request', sub: 'Mobility help' },
+      { icon: '🏥', title: 'Health post referral', sub: 'Consent recorded', featured: true },
+      { icon: '💧', title: 'Clean water point', sub: 'WASH notice' },
+      { icon: '📋', title: '3-day follow-up', sub: 'Health volunteer' },
+    ],
+  },
+  {
+    key: 'school',
+    label: 'school',
+    tags: ['Education', 'New arrivals'],
+    cards: [
+      { icon: '🌧️', title: 'Classroom leaking', sub: 'Block A' },
+      { icon: '📣', title: 'Tell families', sub: 'Block B' },
+      { icon: '📚', title: 'Learning places', sub: 'Block B · new arrivals', featured: true },
+      { icon: '✍️', title: 'Script classes', sub: 'Block D' },
+      { icon: '🛡️', title: 'Safe walking route', sub: 'Block C' },
+    ],
+  },
+];
 
 const WORKFLOW_STEPS = [
   {
-    tab: 'New request',
+    tab: 'Ask',
+    title: 'New request',
     quote: '“Our roof is damaged and rain gets in.”',
     status: 'Waiting',
+    meta: ['Block A', 'No name taken'],
     tasks: [
-      { label: 'Issue 32-char opaque code', chip: 'Auto-generated' },
-      { label: 'Set urgency & SLA clock', chip: '24 hours' },
-      { label: 'Scrub phone numbers & names', chip: 'PII Guard' },
+      { label: 'Give a private code', chip: 'K7Q-2M9F' },
+      { label: 'Set the priority', chip: 'High' },
+      { label: 'Start the clock', chip: '24 hours' },
     ],
   },
   {
     tab: 'Consent',
-    quote: '“Yes, you may share this with the shelter partner.”',
+    title: 'Consent',
+    quote: '“Yes, you may tell the shelter partner.”',
     status: 'Agreed',
+    meta: ['Person decides'],
     tasks: [
-      { label: 'Explain who sees the record', chip: 'EN / বাংলা' },
-      { label: 'Record explicit consent', chip: 'Required' },
-      { label: 'Share need, block & code only', chip: 'Minimized' },
+      { label: 'Explain who will see it', chip: 'EN / বাংলা' },
+      { label: 'Record the answer', chip: 'Yes' },
+      { label: 'Share only what is needed', chip: 'Need, block, code' },
     ],
   },
   {
-    tab: 'Referral',
-    quote: 'Sent to the shelter partner without any personal identity.',
+    tab: 'Refer',
+    title: 'Referral',
+    quote: 'Shelter and fire need, sent to a partner by code.',
     status: 'Sent',
+    meta: ['Shelter partner'],
     tasks: [
-      { label: 'Select verified service', chip: 'Shelter' },
-      { label: 'Log referral in audit trail', chip: 'Immutable' },
-      { label: 'Confirm receipt with partner', chip: 'Today' },
+      { label: 'Choose the service', chip: 'Shelter' },
+      { label: 'Send the need', chip: 'By code' },
+      { label: 'Confirm it arrived', chip: 'Today' },
     ],
   },
   {
     tab: 'Follow up',
-    quote: 'Check completion before the 24-hour SLA clock expires.',
+    title: 'Follow up',
+    quote: 'Still waiting? The clock shows what is due first.',
     status: 'Due today',
+    meta: ['Due in 24 hours'],
     tasks: [
-      { label: 'Verify block follow-up', chip: 'Block A' },
-      { label: 'Update public status stage', chip: 'Stage 4' },
-      { label: 'Mask counts <5 in 5W report', chip: 'k-Anonymity' },
+      { label: 'Visit the block', chip: 'Block A' },
+      { label: 'Update the status', chip: 'With the person' },
+      { label: 'Count it in the report', chip: '5W (<5 masked)' },
     ],
   },
 ] as const;
@@ -49,56 +103,35 @@ const SEASONAL_MODES = {
   Fire: {
     months: [10, 11, 0, 1, 2],
     checks: [
-      'Water and sand buckets at each block',
-      'Named safety volunteer per block',
-      'Evacuation paths clear of obstructions',
-      'Cooking gas & wiring checked',
+      'Water and sand at each block',
+      'A volunteer named for each block',
+      'Paths wide enough to get out',
+      'Cooking gas and wiring checked',
     ],
   },
   Monsoon: {
     months: [5, 6, 7, 8],
     checks: [
-      'Agreed safe shelter point per block',
-      'Primary storm drains cleared',
-      'Unstable slopes flagged to site office',
-      'Documents kept in waterproof bags',
+      'Safe place agreed for each block',
+      'Drains cleared',
+      'Weak slopes reported',
+      'Documents kept dry',
     ],
   },
 } as const;
 
-const SERVICES = [
-  {
-    title: 'Health',
-    body: 'Clinic guidance, mobility escort, and verified health-post hours.',
-  },
-  {
-    title: 'Protection',
-    body: 'Private safeguarding & PSEA route restricted to focal persons only.',
-  },
-  {
-    title: 'Shelter and fire',
-    body: 'Urgent roof, wall, fire hazard, and monsoon slope referrals.',
-  },
-  {
-    title: 'Food',
-    body: 'Missed-distribution follow-ups and household nutrition referrals.',
-  },
-  {
-    title: 'Education',
-    body: 'Learning centre placements and age-appropriate session timings.',
-  },
-  {
-    title: 'Documents',
-    body: 'Guidance on missing papers without storing copies or ID numbers.',
-  },
-] as const;
-
 const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 
 export function PublicShowcase(props: {
-  onOpenCommunity: () => void;
+  onAskHelp: () => void;
+  onCheckRequest: () => void;
+  onTeamSignIn: () => void;
+  onPartnerSignIn: () => void;
 }) {
+  const [scenarioIdx, setScenarioIdx] = useState(0);
+  const [typedLen, setTypedLen] = useState(4);
   const [stepIdx, setStepIdx] = useState(0);
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const [checkedTasks, setCheckedTasks] = useState<Record<string, boolean>>({});
   const [sharePreview, setSharePreview] = useState(false);
   const [season, setSeason] = useState<'Fire' | 'Monsoon'>(() => {
@@ -111,11 +144,30 @@ export function PublicShowcase(props: {
     'Monsoon:0': true,
     'Monsoon:1': true,
   });
+  const [plainWordNote, setPlainWordNote] = useState(
+    'Tap a highlighted word to learn what it means. Sample notice.',
+  );
 
-  const step = WORKFLOW_STEPS[stepIdx] ?? WORKFLOW_STEPS[0];
+  const scenario = (SCENARIOS[scenarioIdx] ?? SCENARIOS[0]) as (typeof SCENARIOS)[number];
+  const step = (WORKFLOW_STEPS[stepIdx] ?? WORKFLOW_STEPS[0]) as (typeof WORKFLOW_STEPS)[number];
   const completedTasks = step.tasks.filter(
     (_, idx) => checkedTasks[`${stepIdx}:${idx}`],
   ).length;
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTypedLen(scenario.label.length);
+      return;
+    }
+    setTypedLen(0);
+    let i = 0;
+    const timer = window.setInterval(() => {
+      i += 1;
+      setTypedLen(i);
+      if (i >= scenario.label.length) window.clearInterval(timer);
+    }, 95);
+    return () => window.clearInterval(timer);
+  }, [scenario.label]);
 
   const seasonData = SEASONAL_MODES[season];
   const seasonReadyCount = seasonData.checks.filter(
@@ -124,12 +176,91 @@ export function PublicShowcase(props: {
   const currentMonth = new Date().getMonth();
 
   return (
-    <div className="showcase">
-      <section className="showcase-section">
-        <div className="showcase-head">
-          <small>HOW IT WORKS</small>
-          <h2>Privacy-first from intake to referral.</h2>
+    <div className="hero-page">
+      <nav className="hero-nav" aria-label="Primary navigation">
+        <b className="hero-brand">Org Workspace</b>
+        <a href="#how">How it works</a>
+        <a href="#what">What we do</a>
+        <div className="hero-nav-actions">
+          <button type="button" onClick={props.onPartnerSignIn}>
+            Partner
+          </button>
+          <button type="button" onClick={props.onTeamSignIn}>
+            Team sign in
+          </button>
+          <button type="button" className="hot" onClick={props.onAskHelp}>
+            Ask for help
+          </button>
         </div>
+      </nav>
+
+      <div className="hero-wrap">
+        <header className="hero-head">
+          <h1>Help that reaches every block.</h1>
+          <p className="sub">
+            A refugee-led team takes requests, refers them safely and follows up.
+            No names needed.
+          </p>
+          <div className="hero-cta-row">
+            <button type="button" className="hot" onClick={props.onAskHelp}>
+              Ask for help
+            </button>
+            <button type="button" onClick={props.onCheckRequest}>
+              Check a request
+            </button>
+            <button type="button" onClick={props.onTeamSignIn}>
+              Team workspace
+            </button>
+          </div>
+        </header>
+
+        <section className="hero-stage" aria-label="Sample coded requests">
+          <div className="hero-query-bar">
+            {scenario.tags.map((tag) => (
+              <span className="hero-tag" key={tag}>
+                {tag}
+              </span>
+            ))}
+            <span className="hero-typed">
+              {scenario.label.slice(0, typedLen)}
+            </span>
+          </div>
+
+          <div className="hero-cards">
+            {scenario.cards.map((card) => (
+              <div
+                key={card.title}
+                className={`hero-card ${card.featured ? 'featured' : ''}`}
+              >
+                <span className="hero-card-icon" aria-hidden="true">
+                  {card.icon}
+                </span>
+                <b>{card.title}</b>
+                <small>{card.sub}</small>
+              </div>
+            ))}
+          </div>
+
+          <div className="hero-scenario-pills">
+            {SCENARIOS.map((s, idx) => (
+              <button
+                key={s.key}
+                type="button"
+                className={scenarioIdx === idx ? 'on' : ''}
+                onClick={() => setScenarioIdx(idx)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <p className="hero-stage-note">
+            Sample requests · PII Guard blocks names, phone numbers &amp; IDs
+          </p>
+        </section>
+
+        <h2 id="how" className="hero-section-title">
+          From a request to an answer
+        </h2>
 
         <div className="step-tabs" role="tablist" aria-label="Workflow stages">
           {WORKFLOW_STEPS.map((item, idx) => (
@@ -150,13 +281,13 @@ export function PublicShowcase(props: {
         <div className="scene-stage">
           <div className="scene-doc">
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <b style={{ fontSize: 24 }}>{step.tab}</b>
+              <b style={{ fontSize: 24 }}>{step.title}</b>
               <span className="chip bad">High priority</span>
             </div>
             <p className="scene-quote">{step.quote}</p>
             <div className="scene-grid">
               <div>
-                <span>Reference</span>
+                <span>Code</span>
                 <b>K7Q-2M9F…</b>
               </div>
               <div>
@@ -164,7 +295,7 @@ export function PublicShowcase(props: {
                 <b>Block A</b>
               </div>
               <div>
-                <span>Category</span>
+                <span>Need</span>
                 <b>Shelter and fire</b>
               </div>
               <div>
@@ -172,169 +303,259 @@ export function PublicShowcase(props: {
                 <b>{step.status}</b>
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
-                <span>Personal Name / Phone</span>
-                <b>Never collected (PII Guard enforced)</b>
+                <span>Name / Phone</span>
+                <b>Never collected (enforced by PII Guard)</b>
               </div>
             </div>
           </div>
 
           <div className="scene-drawer">
-            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-              <b>Verification tasks</b>
+            <button
+              type="button"
+              className="drawer-toggle"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen((o) => !o)}
+            >
+              <b>Tasks</b>
               <span className="chip">
                 {completedTasks} / {step.tasks.length}
               </span>
-            </div>
-            {step.tasks.map((task, idx) => {
-              const key = `${stepIdx}:${idx}`;
-              return (
-                <label className="line" key={key}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(checkedTasks[key])}
-                    onChange={(e) =>
-                      setCheckedTasks((prev) => ({
-                        ...prev,
-                        [key]: e.target.checked,
-                      }))
-                    }
-                  />
-                  <span className="grow">{task.label}</span>
-                  <span className="chip">{task.chip}</span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      <section className="showcase-section cols">
-        <div className="box">
-          <small className="eyebrow">DATA MINIMIZATION</small>
-          <h3>You decide what partners see</h3>
-          <p className="sub" style={{ marginBottom: 14 }}>
-            Toggle partner sharing to see how internal notes stay redacted while
-            non-identifying referral fields travel safely.
-          </p>
-          <div className="redact-card">
-            <div className="line">
-              <span>Need</span>
-              <b>Roof damaged</b>
-            </div>
-            <div className="line">
-              <span>Block</span>
-              <b>Block A</b>
-            </div>
-            <div className="line">
-              <span>Team note</span>
-              <b className={sharePreview ? 'redacted' : ''}>
-                Older person at home
-              </b>
-            </div>
-            <div className="line">
-              <span>Priority reason</span>
-              <b className={sharePreview ? 'redacted' : ''}>Heavy rain tonight</b>
-            </div>
-          </div>
-          <div className="row" style={{ marginTop: 14 }}>
-            <button
-              type="button"
-              className={!sharePreview ? 'hot' : ''}
-              onClick={() => setSharePreview(false)}
-            >
-              Internal team view
             </button>
-            <button
-              type="button"
-              className={sharePreview ? 'hot' : ''}
-              onClick={() => setSharePreview(true)}
-            >
-              Partner redacted view
-            </button>
+            {drawerOpen && (
+              <div className="drawer-list">
+                {step.tasks.map((task, idx) => {
+                  const key = `${stepIdx}:${idx}`;
+                  return (
+                    <label className="line" key={key}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(checkedTasks[key])}
+                        onChange={(e) =>
+                          setCheckedTasks((prev) => ({
+                            ...prev,
+                            [key]: e.target.checked,
+                          }))
+                        }
+                      />
+                      <span className="grow">{task.label}</span>
+                      <span className="chip">{task.chip}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="box">
-          <small className="eyebrow">SEASONAL READINESS</small>
-          <h3>Ready before the season</h3>
-          <div className="row" style={{ margin: '12px 0' }}>
-            {(['Fire', 'Monsoon'] as const).map((mode) => (
+        <h2 id="what" className="hero-section-title">
+          Built around trust
+        </h2>
+
+        <div className="bento-grid">
+          <section className="box bento-wide" style={{ background: 'var(--tint-blue)' }}>
+            <h3>You decide what is shared</h3>
+            <div className="redact-card">
+              <div className="line">
+                <span>Need</span>
+                <b>Roof damaged</b>
+              </div>
+              <div className="line">
+                <span>Block</span>
+                <b>Block A</b>
+              </div>
+              <div className="line">
+                <span>Code</span>
+                <b>K7Q-2M</b>
+              </div>
+              <div className="line">
+                <span>Team note</span>
+                <b className={sharePreview ? 'redacted' : ''}>
+                  Older person at home
+                </b>
+              </div>
+              <div className="line">
+                <span>Priority reason</span>
+                <b className={sharePreview ? 'redacted' : ''}>Rain tonight</b>
+              </div>
+            </div>
+            <div className="row">
               <button
-                key={mode}
                 type="button"
-                className={season === mode ? 'hot' : ''}
-                onClick={() => setSeason(mode)}
+                className={!sharePreview ? 'hot' : ''}
+                onClick={() => setSharePreview(false)}
               >
-                {mode}
+                Keep private
               </button>
-            ))}
-          </div>
-          <div className="month-strip">
-            {MONTHS.map((m, idx) => (
-              <span
-                key={`${m}-${idx}`}
-                className={`${
-                  (seasonData.months as readonly number[]).includes(idx)
-                    ? 'risk'
-                    : ''
-                } ${idx === currentMonth ? 'now' : ''}`}
+              <button
+                type="button"
+                className={sharePreview ? 'hot' : ''}
+                onClick={() => setSharePreview(true)}
               >
-                {m}
-              </span>
-            ))}
-          </div>
-          <p className="sub" style={{ marginBottom: 10 }}>
-            {seasonReadyCount} of {seasonData.checks.length} checks ready (sample)
-          </p>
-          {seasonData.checks.map((label, idx) => {
-            const key = `${season}:${idx}`;
-            return (
-              <label className="line" key={key}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(seasonChecks[key])}
-                  onChange={(e) =>
-                    setSeasonChecks((prev) => ({
-                      ...prev,
-                      [key]: e.target.checked,
-                    }))
-                  }
-                />
-                <span className="grow">{label}</span>
-              </label>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="showcase-section box">
-        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
-          <div>
-            <small className="eyebrow">COMMUNITY ACCOUNTABILITY</small>
-            <h2>Answers show their source and review date.</h2>
-            <p className="sub">
-              Clear service information helps people verify scope and opening hours
-              before travelling.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="hot"
-            onClick={props.onOpenCommunity}
-          >
-            Open community portal
-          </button>
-        </div>
-
-        <div className="service-grid">
-          {SERVICES.map((srv) => (
-            <div className="service-card" key={srv.title}>
-              <b>{srv.title}</b>
-              <p>{srv.body}</p>
+                Share
+              </button>
             </div>
-          ))}
+            <p className="sub">
+              {sharePreview
+                ? 'The partner gets the need, block and code. Redacted notes stay with our team.'
+                : 'The whole record stays with our team.'}
+            </p>
+          </section>
+
+          <section className="box" style={{ background: 'var(--tint-rose)' }}>
+            <h3>Ready before the season</h3>
+            <div className="row">
+              {(['Fire', 'Monsoon'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={season === mode ? 'hot' : ''}
+                  onClick={() => setSeason(mode)}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+            <div className="month-strip">
+              {MONTHS.map((m, idx) => (
+                <span
+                  key={`${m}-${idx}`}
+                  className={`${
+                    (seasonData.months as readonly number[]).includes(idx)
+                      ? 'risk'
+                      : ''
+                  } ${idx === currentMonth ? 'now' : ''}`}
+                >
+                  {m}
+                </span>
+              ))}
+            </div>
+            <p className="sub">
+              {seasonReadyCount} of {seasonData.checks.length} ready in Block A
+              (sample)
+            </p>
+            <div>
+              {seasonData.checks.map((label, idx) => {
+                const key = `${season}:${idx}`;
+                return (
+                  <label className="line" key={key}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(seasonChecks[key])}
+                      onChange={(e) =>
+                        setSeasonChecks((prev) => ({
+                          ...prev,
+                          [key]: e.target.checked,
+                        }))
+                      }
+                    />
+                    <span className="grow">{label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="box" style={{ background: 'var(--tint-peach)' }}>
+            <span style={{ fontSize: 32 }} aria-hidden="true">
+              🔐
+            </span>
+            <h3>A code, not a name</h3>
+            <div className="code-callout">
+              Keep your code. Use it to see where your request is.
+            </div>
+            <button
+              type="button"
+              className="hot"
+              onClick={props.onCheckRequest}
+            >
+              Check my request
+            </button>
+          </section>
+
+          <section className="box bento-wide" style={{ background: 'var(--tint-sand)' }}>
+            <h3>Notices in plain words</h3>
+            <p className="plain-notice">
+              Heavy rain is expected. Move to the{' '}
+              <button
+                type="button"
+                className="term-pill"
+                onClick={() =>
+                  setPlainWordNote(
+                    'Safe point: The place your block agreed on before the season.',
+                  )
+                }
+              >
+                safe point
+              </button>{' '}
+              if water rises, and tell a{' '}
+              <button
+                type="button"
+                className="term-pill"
+                onClick={() =>
+                  setPlainWordNote(
+                    'Block volunteer: The person named to look after your block in an emergency.',
+                  )
+                }
+              >
+                block volunteer
+              </button>{' '}
+              who needs help.
+            </p>
+            <p className="sub">{plainWordNote}</p>
+          </section>
+
+          <section className="box bento-full answer-card">
+            <div>
+              <small className="eyebrow">Community information · sample</small>
+              <h3>Answers should show where they came from.</h3>
+              <p className="sub" style={{ marginBottom: 16 }}>
+                Clear information is easier to trust when people can see its
+                source, when it was checked, and who to contact before acting on
+                it.
+              </p>
+              <button
+                type="button"
+                className="hot"
+                onClick={props.onAskHelp}
+              >
+                Ask the community team
+              </button>
+            </div>
+            <div className="answer-stack">
+              <div className="answer-q">
+                How do I know whether a service is available?
+              </div>
+              <div className="answer-a">
+                <p>
+                  Check the current service directory, then confirm scope and
+                  availability with the listed provider or community team before
+                  travelling.
+                </p>
+                <div className="row">
+                  <span className="chip bad">Service directory</span>
+                  <span className="chip">Review date shown</span>
+                  <span className="chip">Illustrative example</span>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
+
+        <div className="hero-footer-cta">
+          <h2>Start where the need is</h2>
+          <div className="hero-cta-row">
+            <button type="button" className="hot" onClick={props.onAskHelp}>
+              Ask for help
+            </button>
+            <button type="button" onClick={props.onTeamSignIn}>
+              Team sign in
+            </button>
+            <button type="button" onClick={props.onPartnerSignIn}>
+              Partner agency
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -112,40 +112,18 @@ export default function HomePage() {
   return (
     <>
       {side === 'entry' && (
-        <>
-          <div className="entry">
-            <h1>
-              Help that is seen,<span>and answered.</span>
-            </h1>
-            <p className="sub">
-              Choose how you’re here. Public intake checks for accidental
-              personal details and routes safeguarding reports to authorized
-              focal persons only.
-            </p>
-            <div className="doors">
-              <button type="button" onClick={() => setSide('community')}>
-                <b>Community member</b>
-                <span>Ask for help, check a request, read notices.</span>
-              </button>
-              <button type="button" onClick={() => enterAuthenticatedSide('team')}>
-                <b>Organization team</b>
-                <span>Run needs, duties, safeguarding, and reporting.</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => enterAuthenticatedSide('partner')}
-              >
-                <b>Partner agency</b>
-                <span>See k-anonymized summaries the group chose to share.</span>
-              </button>
-            </div>
-            <p className="sub">
-              Privacy-first architecture: never enter names, phone numbers, or
-              ID numbers in coded case fields.
-            </p>
-          </div>
-          <PublicShowcase onOpenCommunity={() => setSide('community')} />
-        </>
+        <PublicShowcase
+          onAskHelp={() => {
+            setSide('community');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onCheckRequest={() => {
+            setSide('community');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onTeamSignIn={() => enterAuthenticatedSide('team')}
+          onPartnerSignIn={() => enterAuthenticatedSide('partner')}
+        />
       )}
 
       {side === 'community' && (
