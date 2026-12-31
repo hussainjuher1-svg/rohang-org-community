@@ -74,6 +74,37 @@ interface ProgrammeRecord {
   current_value: number;
 }
 
+interface ConsultationRecord {
+  id: number;
+  session_date: string;
+  topic: string;
+  method: string;
+  participant_group: string;
+  participant_count: number;
+  signal: string;
+  decision: string;
+  status: string;
+}
+
+interface BudgetRecord {
+  id: number;
+  programme: string;
+  currency: string;
+  approved: number;
+  committed: number;
+  spent: number;
+}
+
+interface StockItemRecord {
+  id: number;
+  item: string;
+  unit: string;
+  available: number;
+  minimum: number;
+  location: string;
+  category: string;
+}
+
 interface PolicyRecord {
   id: number;
   name: string;
@@ -106,9 +137,67 @@ interface OrgSettingsRecord {
   share_activity: boolean;
   share_needs: boolean;
   share_safe: boolean;
+  readiness?: Record<string, boolean>;
 }
 
 const STAGES = ['New', 'Sent', 'Received', 'Accepted', 'Resolved'];
+
+const PLAYBOOK: Record<string, string[]> = {
+  Health: [
+    'Ask if they can travel',
+    'Arrange an escort to the health post',
+    'Visit again within 3 days',
+  ],
+  Protection: [
+    'Speak in private',
+    'Record consent',
+    'Tell the focal person only',
+  ],
+  'Shelter and fire': [
+    'Check the roof, walls and cooking area',
+    'Move at-risk people first',
+    'Send to the shelter partner',
+  ],
+  Food: [
+    'Check the household has food today',
+    'Refer to the food service',
+    'Confirm it was received',
+  ],
+  Education: [
+    'Note age group only',
+    'Find a learning place',
+    'Confirm first attendance',
+  ],
+  Documents: [
+    'List which papers are missing',
+    'Refer to the site office',
+    'Keep no copies or numbers',
+  ],
+};
+
+const CHS_COMMITMENTS = [
+  'People and communities can exercise their rights and participate in decisions.',
+  'People and communities can access the support they need at the right time.',
+  'People and communities are better prepared and more resilient.',
+  'People and communities can access support without avoidable harm.',
+  'People and communities can safely raise concerns and receive a response.',
+  'Support is coordinated and complementary.',
+  'Support is adapted and improved through feedback and learning.',
+  'Staff and volunteers are respectful, competent and well-managed.',
+  'Resources are managed responsibly and ethically.',
+];
+
+const UN_CHECKS = [
+  ['Purpose and leadership', 'Who you are, led by displaced people'],
+  ['Concept note', 'Problem, activities, who benefits, budget'],
+  ['Activity log', 'Records of work already done'],
+  ['Code of conduct', 'Signed by every volunteer'],
+  ['Sexual abuse protection (PSEA)', 'A named focal person and a safe way to report'],
+  ['Child safeguarding', 'Rules for adults around children'],
+  ['Data protection', 'What you collect, who sees it, when you delete it'],
+  ['Feedback channel', 'How people complain and get an answer'],
+  ['Referral pathway', 'Which service takes which need'],
+] as const;
 
 const SAMPLE_NEEDS: NeedRecord[] = [
   {
@@ -122,6 +211,7 @@ const SAMPLE_NEEDS: NeedRecord[] = [
     consent: true,
     stage: 0,
     sent_to: '',
+    steps: [0],
     created_at: new Date().toISOString(),
   },
   {
@@ -135,6 +225,7 @@ const SAMPLE_NEEDS: NeedRecord[] = [
     consent: true,
     stage: 1,
     sent_to: 'Health post',
+    steps: [0, 1],
     created_at: new Date().toISOString(),
   },
 ];
@@ -145,7 +236,10 @@ type Tab =
   | 'activity'
   | 'feedback'
   | 'safeguarding'
+  | 'community'
   | 'programmes'
+  | 'quality'
+  | 'resources'
   | 'governance'
   | 'sharing'
   | 'safety';
@@ -159,11 +253,15 @@ export function TeamWorkspace(props: {
 }) {
   const [tab, setTab] = useState<Tab>('brief');
   const [needs, setNeeds] = useState<NeedRecord[]>(props.demoMode ? SAMPLE_NEEDS : []);
+  const [selectedNeedId, setSelectedNeedId] = useState<number | null>(null);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [notices, setNotices] = useState<NoticeRecord[]>([]);
   const [feedback, setFeedback] = useState<FeedbackRecord[]>([]);
   const [safeguarding, setSafeguarding] = useState<SafeguardingRecord[]>([]);
+  const [consultations, setConsultations] = useState<ConsultationRecord[]>([]);
   const [programmes, setProgrammes] = useState<ProgrammeRecord[]>([]);
+  const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
+  const [stockItems, setStockItems] = useState<StockItemRecord[]>([]);
   const [policies, setPolicies] = useState<PolicyRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [members, setMembers] = useState<MemberRecord[]>([]);
@@ -174,6 +272,7 @@ export function TeamWorkspace(props: {
     share_activity: true,
     share_needs: true,
     share_safe: false,
+    readiness: {},
   });
 
   // Form states
@@ -194,10 +293,21 @@ export function TeamWorkspace(props: {
 
   const [noticeText, setNoticeText] = useState('');
 
+  const [cTopic, setCTopic] = useState('');
+  const [cGroup, setCGroup] = useState('Women and girls');
+  const [cCount, setCCount] = useState(12);
+  const [cSignal, setCSignal] = useState('');
+  const [cDecision, setCDecision] = useState('');
+
   const [pName, setPName] = useState('');
   const [pSector, setPSector] = useState<string>(SECTORS[3]);
   const [pObjective, setPObjective] = useState('');
   const [pOutput, setPOutput] = useState('');
+
+  const [moveItemId, setMoveItemId] = useState<number>(0);
+  const [moveType, setMoveType] = useState<'Receive' | 'Issue' | 'Adjustment'>('Receive');
+  const [moveQty, setMoveQty] = useState(1);
+  const [moveReason, setMoveReason] = useState('');
 
   const canSafeguarding =
     !props.demoMode &&
@@ -217,7 +327,13 @@ export function TeamWorkspace(props: {
     setActivities(data.activities ?? []);
     setNotices(data.notices ?? []);
     setFeedback(data.feedback ?? []);
+    setConsultations(data.consultations ?? []);
     setProgrammes(data.programmes ?? []);
+    setBudgets(data.budgets ?? []);
+    setStockItems(data.stockItems ?? []);
+    if (data.stockItems?.[0] && moveItemId === 0) {
+      setMoveItemId(data.stockItems[0].id);
+    }
     setPolicies(data.policies ?? []);
     if (data.orgSettings) setOrgSettings(data.orgSettings);
 
@@ -276,7 +392,12 @@ export function TeamWorkspace(props: {
 
   async function updateNeed(
     id: number,
-    patch: Partial<{ stage: number; sent_to: string; consent: boolean }>,
+    patch: Partial<{
+      stage: number;
+      sent_to: string;
+      consent: boolean;
+      steps: number[];
+    }>,
   ) {
     if (guardDemoWrite()) return;
     const res = await fetch('/api/team/needs', {
@@ -361,6 +482,33 @@ export function TeamWorkspace(props: {
     }
   }
 
+  async function createConsultation(e: React.FormEvent) {
+    e.preventDefault();
+    if (guardDemoWrite()) return;
+    const res = await fetch('/api/team/operations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'consultation',
+        data: {
+          topic: cTopic.trim(),
+          method: 'Small-group dialogue',
+          participant_group: cGroup,
+          participant_count: cCount,
+          signal: cSignal.trim(),
+          decision: cDecision.trim(),
+        },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return props.onToast(data.error || 'Unable to save listening record.');
+    setCTopic('');
+    setCSignal('');
+    setCDecision('');
+    props.onToast('Listening record saved.');
+    refreshAll();
+  }
+
   async function createProgramme(e: React.FormEvent) {
     e.preventDefault();
     if (guardDemoWrite()) return;
@@ -387,6 +535,29 @@ export function TeamWorkspace(props: {
     refreshAll();
   }
 
+  async function submitStockMovement(e: React.FormEvent) {
+    e.preventDefault();
+    if (guardDemoWrite()) return;
+    const res = await fetch('/api/team/operations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'stock_movement',
+        data: {
+          stock_item_id: moveItemId,
+          movement_type: moveType,
+          quantity: moveQty,
+          reason: moveReason.trim(),
+        },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return props.onToast(data.error || 'Stock update failed.');
+    setMoveReason('');
+    props.onToast('Stock movement logged.');
+    refreshAll();
+  }
+
   async function updateShareSetting(
     key: 'share_profile' | 'share_activity' | 'share_needs' | 'share_safe',
     value: boolean,
@@ -406,6 +577,22 @@ export function TeamWorkspace(props: {
     props.onToast('Sharing settings updated.');
   }
 
+  async function toggleReadiness(idx: number, checked: boolean) {
+    if (guardDemoWrite()) return;
+    const next = { ...(orgSettings.readiness ?? {}), [String(idx)]: checked };
+    const res = await fetch('/api/team/operations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'org_settings',
+        data: { readiness: next },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return props.onToast(data.error || 'Coordinator role required.');
+    setOrgSettings(data.orgSettings);
+  }
+
   async function updateMember(m: MemberRecord, role: string, active: boolean) {
     if (guardDemoWrite()) return;
     const res = await fetch('/api/governance/members', {
@@ -421,6 +608,7 @@ export function TeamWorkspace(props: {
 
   const openNeeds = needs.filter((n) => n.stage < 4);
   const urgentOpen = openNeeds.filter((n) => n.priority === 'High');
+  const selectedNeed = needs.find((n) => n.id === selectedNeedId) ?? null;
 
   return (
     <div className="shell">
@@ -464,10 +652,28 @@ export function TeamWorkspace(props: {
 
         <small>Organization</small>
         <button
+          className={tab === 'community' ? 'on' : ''}
+          onClick={() => setTab('community')}
+        >
+          Community pulse
+        </button>
+        <button
           className={tab === 'programmes' ? 'on' : ''}
           onClick={() => setTab('programmes')}
         >
           Programmes
+        </button>
+        <button
+          className={tab === 'quality' ? 'on' : ''}
+          onClick={() => setTab('quality')}
+        >
+          Quality & UN readiness
+        </button>
+        <button
+          className={tab === 'resources' ? 'on' : ''}
+          onClick={() => setTab('resources')}
+        >
+          Resources
         </button>
         {isCoordinator && (
           <button
@@ -545,7 +751,14 @@ export function TeamWorkspace(props: {
                   <span className="grow">
                     <b>{n.kind}</b> · {n.area} — {n.detail}
                   </span>
-                  <span className="chip bad">{STAGES[n.stage]}</span>
+                  <button
+                    onClick={() => {
+                      setSelectedNeedId(n.id);
+                      setTab('needs');
+                    }}
+                  >
+                    Open ({STAGES[n.stage]})
+                  </button>
                 </div>
               ))}
               {urgentOpen.length === 0 && (
@@ -563,7 +776,7 @@ export function TeamWorkspace(props: {
                 <h1>Coded needs & referrals</h1>
                 <p className="sub">
                   PII protection blocks phone numbers, emails, and ID numbers before
-                  saving.
+                  saving. Click a row to open its response playbook.
                 </p>
               </div>
             </div>
@@ -609,6 +822,52 @@ export function TeamWorkspace(props: {
               </div>
             </form>
 
+            {selectedNeed && (
+              <div className="box" style={{ marginBottom: 18 }}>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <small className="eyebrow">CASE PLAYBOOK</small>
+                    <h2>
+                      {selectedNeed.code.slice(0, 12)} · {selectedNeed.kind}
+                    </h2>
+                    <p className="sub">
+                      {selectedNeed.area} — {selectedNeed.detail}
+                    </p>
+                  </div>
+                  <button onClick={() => setSelectedNeedId(null)}>Close</button>
+                </div>
+                <div className="steps">
+                  {STAGES.map((label, idx) => (
+                    <span
+                      key={label}
+                      className={idx <= selectedNeed.stage ? 'on' : ''}
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+                {(PLAYBOOK[selectedNeed.kind] ?? []).map((stepLabel, idx) => {
+                  const doneSteps = selectedNeed.steps ?? [];
+                  const checked = doneSteps.includes(idx);
+                  return (
+                    <label className="line" key={stepLabel}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const nextSteps = e.target.checked
+                            ? [...new Set([...doneSteps, idx])]
+                            : doneSteps.filter((x) => x !== idx);
+                          updateNeed(selectedNeed.id, { steps: nextSteps });
+                        }}
+                      />
+                      <span className="grow">{stepLabel}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="box scroll">
               <table>
                 <thead>
@@ -619,6 +878,7 @@ export function TeamWorkspace(props: {
                     <th>Stage</th>
                     <th>Consent</th>
                     <th>Referral</th>
+                    <th>Plan</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -678,11 +938,16 @@ export function TeamWorkspace(props: {
                           ))}
                         </select>
                       </td>
+                      <td>
+                        <button onClick={() => setSelectedNeedId(n.id)}>
+                          Playbook
+                        </button>
+                      </td>
                     </tr>
                   ))}
                   {needs.length === 0 && (
                     <tr>
-                      <td colSpan={6}>No needs recorded yet.</td>
+                      <td colSpan={7}>No needs recorded yet.</td>
                     </tr>
                   )}
                 </tbody>
@@ -700,9 +965,12 @@ export function TeamWorkspace(props: {
                 <p className="sub">Counts only. Exports mask counts &lt;5 automatically.</p>
               </div>
               {!props.demoMode && (
-                <a className="hot" href="/api/team/export?type=5w">
-                  Export safe 5W CSV
-                </a>
+                <div className="row">
+                  <a className="hot" href="/api/team/export?type=5w">
+                    Export safe 5W CSV
+                  </a>
+                  <a href="/api/team/export?type=summary">Export summary CSV</a>
+                </div>
               )}
             </div>
 
@@ -870,6 +1138,81 @@ export function TeamWorkspace(props: {
           </>
         )}
 
+        {tab === 'community' && (
+          <>
+            <div className="ph">
+              <div>
+                <small>Community leadership</small>
+                <h1>Community pulse</h1>
+                <p className="sub">
+                  Log listening sessions, summarize what was heard (never names), and track
+                  the resulting decision.
+                </p>
+              </div>
+            </div>
+            <form className="box" onSubmit={createConsultation} style={{ marginBottom: 18 }}>
+              <h2>Record listening session</h2>
+              <div className="row" style={{ marginTop: 10 }}>
+                <input
+                  className="grow"
+                  value={cTopic}
+                  onChange={(e) => setCTopic(e.target.value)}
+                  placeholder="Topic"
+                  required
+                />
+                <select value={cGroup} onChange={(e) => setCGroup(e.target.value)}>
+                  <option>Women and girls</option>
+                  <option>Young people</option>
+                  <option>Older people</option>
+                  <option>People with disabilities</option>
+                  <option>Mixed community group</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  value={cCount}
+                  onChange={(e) => setCCount(Number(e.target.value))}
+                  placeholder="Count"
+                />
+              </div>
+              <div className="row" style={{ marginTop: 10 }}>
+                <input
+                  className="grow"
+                  value={cSignal}
+                  onChange={(e) => setCSignal(e.target.value)}
+                  placeholder="What was heard (no names)"
+                  required
+                />
+                <input
+                  className="grow"
+                  value={cDecision}
+                  onChange={(e) => setCDecision(e.target.value)}
+                  placeholder="Agreed action"
+                  required
+                />
+                <button className="hot" type="submit">
+                  Save record
+                </button>
+              </div>
+            </form>
+            <div className="cols">
+              {consultations.map((c) => (
+                <div className="box" key={c.id}>
+                  <span className="chip">{c.status}</span>
+                  <h2 style={{ marginTop: 8 }}>{c.topic}</h2>
+                  <p className="sub">{c.signal}</p>
+                  <p style={{ marginTop: 8 }}>
+                    <b>Decision:</b> {c.decision}
+                  </p>
+                </div>
+              ))}
+              {consultations.length === 0 && (
+                <p className="sub">No listening sessions saved yet.</p>
+              )}
+            </div>
+          </>
+        )}
+
         {tab === 'programmes' && (
           <>
             <div className="ph">
@@ -921,6 +1264,128 @@ export function TeamWorkspace(props: {
                   <p className="sub">{p.objective}</p>
                 </div>
               ))}
+            </div>
+          </>
+        )}
+
+        {tab === 'quality' && (
+          <>
+            <div className="ph">
+              <div>
+                <small>Standards & partnership</small>
+                <h1>Quality & UN readiness</h1>
+                <p className="sub">
+                  Internal self-assessment against Core Humanitarian Standard (CHS)
+                  commitments and UNHCR community-led readiness checklist.
+                </p>
+              </div>
+            </div>
+            <div className="cols">
+              <div className="box">
+                <h2>UN readiness checklist</h2>
+                {UN_CHECKS.map(([title, desc], idx) => (
+                  <label className="line" key={title}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(orgSettings.readiness?.[String(idx)])}
+                      disabled={!isCoordinator}
+                      onChange={(e) => toggleReadiness(idx, e.target.checked)}
+                    />
+                    <span className="grow">
+                      <b>{title}</b>
+                      <br />
+                      <small>{desc}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="box">
+                <h2>CHS nine commitments</h2>
+                {CHS_COMMITMENTS.map((text, idx) => (
+                  <div className="line" key={text}>
+                    <span className="chip">0{idx + 1}</span>
+                    <span className="grow">{text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === 'resources' && (
+          <>
+            <div className="ph">
+              <div>
+                <small>Operations</small>
+                <h1>Resources & stock controls</h1>
+              </div>
+            </div>
+            <div className="cols">
+              <div className="box">
+                <h2>Programme budgets</h2>
+                {budgets.map((b) => (
+                  <div className="line" key={b.id}>
+                    <span className="grow">
+                      <b>{b.programme}</b>
+                      <br />
+                      <small>
+                        Spent {b.spent} / Approved {b.approved} {b.currency}
+                      </small>
+                    </span>
+                  </div>
+                ))}
+                {budgets.length === 0 && (
+                  <p className="sub">No budgets configured yet.</p>
+                )}
+              </div>
+              <form className="box" onSubmit={submitStockMovement}>
+                <h2>Log stock movement</h2>
+                <div className="row" style={{ marginTop: 10 }}>
+                  <select
+                    value={moveItemId}
+                    onChange={(e) => setMoveItemId(Number(e.target.value))}
+                  >
+                    {stockItems.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.item} ({s.available} {s.unit})
+                      </option>
+                    ))}
+                    {stockItems.length === 0 && (
+                      <option value={0}>No stock items</option>
+                    )}
+                  </select>
+                  <select
+                    value={moveType}
+                    onChange={(e) =>
+                      setMoveType(
+                        e.target.value as 'Receive' | 'Issue' | 'Adjustment',
+                      )
+                    }
+                  >
+                    <option value="Receive">Receive</option>
+                    <option value="Issue">Issue</option>
+                    <option value="Adjustment">Adjustment</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    value={moveQty}
+                    onChange={(e) => setMoveQty(Number(e.target.value))}
+                  />
+                </div>
+                <div className="row" style={{ marginTop: 10 }}>
+                  <input
+                    className="grow"
+                    value={moveReason}
+                    onChange={(e) => setMoveReason(e.target.value)}
+                    placeholder="Reason / reference"
+                    required
+                  />
+                  <button className="hot" type="submit" disabled={moveItemId === 0}>
+                    Record
+                  </button>
+                </div>
+              </form>
             </div>
           </>
         )}
