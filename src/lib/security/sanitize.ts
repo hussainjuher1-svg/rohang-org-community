@@ -1,5 +1,5 @@
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const CSV_FORMULA_PREFIX = /^[ \t\r\n]*[=+\-@]|^[\t\r]/;
 
 /**
  * Removes ASCII control characters except newline/tab where permitted.

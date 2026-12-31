@@ -44,6 +44,7 @@ describe('Security Controls — CSV & JSON Sanitization', () => {
     expect(escapeCsvCell('-2+3')).toBe(`"'-2+3"`);
     expect(escapeCsvCell('@SUM(A1:A2)')).toBe(`"'@SUM(A1:A2)"`);
     expect(escapeCsvCell('\t=1+1')).toBe(`"'=1+1"`);
+    expect(escapeCsvCell('   =1+1')).toBe(`"'   =1+1"`);
     const csv = buildSafeCsv([
       ['Col', 'Val'],
       ['Attack', '=HYPERLINK("http://evil.test","click")'],

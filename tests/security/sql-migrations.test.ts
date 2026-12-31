@@ -61,4 +61,12 @@ describe('SQL Migration Static Security Audit', () => {
     expect(hardeningSql).toContain('GRANT SELECT ON TABLE public.audit_logs TO authenticated');
     expect(hardeningSql).toContain('CREATE POLICY audit_logs_coordinator_select ON public.audit_logs');
   });
+
+  it('includes clean_text sanitization and table-level size/allowlist bounds', () => {
+    expect(hardeningSql).toContain('CREATE OR REPLACE FUNCTION private.clean_text');
+    expect(hardeningSql).toContain('needs_kind_allowlist');
+    expect(hardeningSql).toContain('needs_steps_valid');
+    expect(hardeningSql).toContain('activities_counts_bounds');
+    expect(hardeningSql).toContain('notices_body_len');
+  });
 });

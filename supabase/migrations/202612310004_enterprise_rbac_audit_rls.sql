@@ -192,6 +192,64 @@ ALTER TABLE public.needs
 CREATE INDEX IF NOT EXISTS idx_needs_stage_created ON public.needs (stage, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_needs_code_upper ON public.needs (upper(code));
 
+-- Clean control characters & trim whitespace helper
+CREATE OR REPLACE FUNCTION private.clean_text(p_text text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT btrim(
+    regexp_replace(coalesce(p_text, ''), E'[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]', '', 'g'),
+    E' \t\n\r\f\v'
+  );
+$$;
+REVOKE ALL ON FUNCTION private.clean_text(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.clean_text(text) TO service_role;
+
+-- Table-level size, allowlist & JSONB bounds (NOT VALID preserves pre-existing rows)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'needs_kind_allowlist') THEN
+    ALTER TABLE public.needs ADD CONSTRAINT needs_kind_allowlist
+      CHECK (kind IN ('Health', 'Protection', 'Shelter and fire', 'Food', 'Education', 'Documents')) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'needs_sent_to_len') THEN
+    ALTER TABLE public.needs ADD CONSTRAINT needs_sent_to_len
+      CHECK (length(sent_to) <= 120) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'needs_steps_valid') THEN
+    ALTER TABLE public.needs ADD CONSTRAINT needs_steps_valid
+      CHECK (
+        jsonb_typeof(steps) = 'array'
+        AND jsonb_array_length(steps) <= 32
+        AND octet_length(steps::text) <= 4096
+      ) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notices_body_len') THEN
+    ALTER TABLE public.notices ADD CONSTRAINT notices_body_len
+      CHECK (length(btrim(body, E' \t\n\r\f\v')) BETWEEN 1 AND 500) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'activities_text_bounds') THEN
+    ALTER TABLE public.activities ADD CONSTRAINT activities_text_bounds
+      CHECK (
+        length(btrim(sector, E' \t\n\r\f\v')) BETWEEN 1 AND 80
+        AND length(btrim(what, E' \t\n\r\f\v')) BETWEEN 1 AND 200
+        AND coalesce(length(area), 0) <= 60
+      ) NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'activities_counts_bounds') THEN
+    ALTER TABLE public.activities ADD CONSTRAINT activities_counts_bounds
+      CHECK (
+        coalesce(girls, 0) BETWEEN 0 AND 1000000
+        AND coalesce(boys, 0) BETWEEN 0 AND 1000000
+        AND coalesce(women, 0) BETWEEN 0 AND 1000000
+        AND coalesce(men, 0) BETWEEN 0 AND 1000000
+        AND coalesce(disability, 0) BETWEEN 0 AND 1000000
+      ) NOT VALID;
+  END IF;
+END $$;
+
 ALTER TABLE public.needs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.needs FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.needs FROM PUBLIC, anon;
@@ -570,6 +628,9 @@ ALTER TABLE private.server_rate_limits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.server_rate_limits FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE private.server_rate_limits TO service_role;
 
+CREATE INDEX IF NOT EXISTS idx_server_rate_limits_window
+  ON private.server_rate_limits (window_start);
+
 CREATE OR REPLACE FUNCTION private.consume_server_rate_limit(
   p_client_hash text,
   p_action text,
@@ -602,8 +663,10 @@ BEGIN
   DO UPDATE SET request_count = limits.request_count + 1
   RETURNING request_count INTO v_count;
 
-  DELETE FROM private.server_rate_limits
-  WHERE window_start < statement_timestamp() - interval '24 hours';
+  IF random() < 0.05 THEN
+    DELETE FROM private.server_rate_limits
+    WHERE window_start < statement_timestamp() - interval '24 hours';
+  END IF;
 
   RETURN v_count <= p_limit;
 END;
@@ -626,21 +689,29 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_kind text;
+  v_area text;
+  v_detail text;
   v_code text;
 BEGIN
   IF p_consent IS NOT TRUE THEN
     RAISE EXCEPTION 'Consent is required' USING ERRCODE = '22023';
   END IF;
-  IF length(btrim(coalesce(p_kind, ''))) NOT BETWEEN 1 AND 80
-     OR length(btrim(coalesce(p_area, ''))) NOT BETWEEN 1 AND 60
-     OR length(btrim(coalesce(p_detail, ''))) NOT BETWEEN 1 AND 500 THEN
+  v_kind := private.clean_text(p_kind);
+  v_area := private.clean_text(p_area);
+  v_detail := private.clean_text(p_detail);
+  IF v_kind NOT IN ('Health', 'Protection', 'Shelter and fire', 'Food', 'Education', 'Documents') THEN
+    RAISE EXCEPTION 'Request category is invalid' USING ERRCODE = '22023';
+  END IF;
+  IF length(v_area) NOT BETWEEN 1 AND 60
+     OR length(v_detail) NOT BETWEEN 1 AND 500 THEN
     RAISE EXCEPTION 'Request fields are invalid' USING ERRCODE = '22023';
   END IF;
   INSERT INTO public.needs(kind, area, detail, urgent, priority, consent)
   VALUES (
-    btrim(p_kind),
-    btrim(p_area),
-    btrim(p_detail),
+    v_kind,
+    v_area,
+    v_detail,
     coalesce(p_urgent, false),
     CASE WHEN coalesce(p_urgent, false) THEN 'High' ELSE 'Medium' END,
     true
@@ -652,15 +723,24 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.check_need(p_code text)
 RETURNS TABLE(stage int, kind text)
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT n.stage, n.kind
-  FROM public.needs AS n
-  WHERE upper(n.code) = upper(btrim(p_code))
-  LIMIT 1;
+DECLARE
+  v_code text;
+BEGIN
+  v_code := upper(private.clean_text(p_code));
+  IF length(v_code) NOT BETWEEN 4 AND 64 OR v_code !~ '^[A-Z0-9-]+$' THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+    SELECT n.stage, n.kind
+    FROM public.needs AS n
+    WHERE upper(n.code) = v_code
+    LIMIT 1;
+END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.send_feedback(p_kind text, p_body text)
@@ -669,16 +749,21 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_kind text;
+  v_body text;
 BEGIN
-  IF length(btrim(coalesce(p_body, ''))) NOT BETWEEN 1 AND 500 THEN
+  v_kind := private.clean_text(p_kind);
+  v_body := private.clean_text(p_body);
+  IF length(v_body) NOT BETWEEN 1 AND 500 THEN
     RAISE EXCEPTION 'Feedback body is invalid' USING ERRCODE = '22023';
   END IF;
-  IF btrim(coalesce(p_kind, '')) IN ('Safeguarding concern', 'PSEA', 'Child safeguarding') THEN
+  IF v_kind IN ('Safeguarding concern', 'PSEA', 'Child safeguarding') THEN
     INSERT INTO public.safeguarding_reports(category, summary)
-    VALUES (btrim(p_kind), btrim(p_body));
-  ELSIF btrim(coalesce(p_kind, '')) IN ('Complaint', 'Suggestion', 'Question') THEN
+    VALUES (v_kind, v_body);
+  ELSIF v_kind IN ('Complaint', 'Suggestion', 'Question') THEN
     INSERT INTO public.feedback(kind, body)
-    VALUES (btrim(p_kind), btrim(p_body));
+    VALUES (v_kind, v_body);
   ELSE
     RAISE EXCEPTION 'Feedback category is invalid' USING ERRCODE = '22023';
   END IF;

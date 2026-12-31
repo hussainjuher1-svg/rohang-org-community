@@ -25,6 +25,9 @@ function getRateLimitSalt(): string {
  * Extracts client IP from trusted proxy headers without trusting arbitrary multi-hop spoofing.
  */
 export function extractClientIp(headers: Headers): string {
+  const cfIp = headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+
   const vercelForwarded = headers.get('x-vercel-forwarded-for');
   if (vercelForwarded) {
     const first = vercelForwarded.split(',')[0]?.trim();
@@ -35,8 +38,9 @@ export function extractClientIp(headers: Headers): string {
 
   const forwarded = headers.get('x-forwarded-for');
   if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+    const parts = forwarded.split(',').map((s) => s.trim()).filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) return rightmost;
   }
   return '127.0.0.1';
 }
