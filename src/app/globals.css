@@ -175,9 +175,8 @@ button:active {
   padding: 8px 10px 8px 20px;
   border-radius: 999px;
   border: 1px solid #e8e2d8;
-  background: #fffdf9ed;
+  background: var(--panel);
   box-shadow: 0 14px 40px -26px #221a1666, 0 0 0 1px #231c180c;
-  backdrop-filter: blur(14px);
 }
 
 .x-nav > b {
@@ -831,6 +830,57 @@ button:active {
   flex-wrap: wrap;
   gap: 10px;
   justify-content: center;
+}
+
+.ex-public-additions {
+  margin-top: 48px;
+}
+
+.v6promise {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 18px;
+  padding: clamp(32px, 6vw, 72px) 24px !important;
+}
+
+.v6promise h2 {
+  font-size: clamp(28px, 4vw, 48px) !important;
+  line-height: 1.08 !important;
+  max-width: 20ch !important;
+  margin: 0 auto !important;
+}
+
+.v6promise .sub {
+  max-width: 56ch !important;
+  margin-inline: auto !important;
+}
+
+.ex-public-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.ex-public-strip span {
+  font-size: 13px;
+  padding: 8px 14px;
+  background: var(--hi);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+@media (min-width: 901px) {
+  .sc-doc {
+    flex: 0 0 58%;
+    width: 58%;
+  }
+  .sc-pop.ow-drawer {
+    flex: 0 0 36%;
+    width: min(340px, 36%);
+  }
 }
 
 @media (max-width: 900px) {

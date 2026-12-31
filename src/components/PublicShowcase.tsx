@@ -144,7 +144,7 @@ export function PublicShowcase(props: {
   const [scenarioIdx, setScenarioIdx] = useState(0);
   const [typedLen, setTypedLen] = useState(4);
   const [stepIdx, setStepIdx] = useState(0);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const [checkedTasks, setCheckedTasks] = useState<Record<string, boolean>>({});
   const [sharePreview, setSharePreview] = useState(false);
   const [season, setSeason] = useState<'Fire' | 'Monsoon'>(() => {
@@ -571,6 +571,27 @@ export function PublicShowcase(props: {
             Partner agency
           </button>
         </p>
+
+        <section className="ex-public-additions" aria-label="Accountability promise">
+          <div className="box v6promise">
+            <small className="eyebrow">OUR ACCOUNTABILITY PROMISE</small>
+            <h2>
+              Community priorities should shape the work — and people should see
+              what happened next.
+            </h2>
+            <div className="ex-public-strip">
+              <span>Listen and include</span>
+              <span>Explain decisions</span>
+              <span>Share safe results</span>
+              <span>Learn and improve</span>
+            </div>
+            <p className="sub">
+              The workspace is designed to connect community voice, programme
+              delivery and partner reporting without turning individual people
+              into public records.
+            </p>
+          </div>
+        </section>
       </div>
     </div>
   );
