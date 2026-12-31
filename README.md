@@ -1,32 +1,32 @@
-# Org Workspace preview bundle
+# Org Workspace — Enterprise Community Support & Accountability Platform
 
-This bundle contains the newest supplied motion prototype as `index.html`, the starter Supabase schema and a forward-only migration for case-code privacy, public input validation, and abuse limits. The Tasks drawer now expands on a real click, its checkboxes update progress, and the extra simulated cursor is removed. The document card reserves space so the overlapping drawer does not cover its values. Section spacing and the accountability panel hierarchy are tightened.
+Hardened Next.js (App Router, TypeScript) + Supabase + Vercel architecture for community-led intake, coded referral tracking, safeguarding isolation, and partner-safe reporting.
 
-## Design pass
+## Architecture & Security Controls
 
-The visual pass keeps the existing routes, page composition, copy, controls, and data behaviors. It carries the same warm paper and editorial type system through the public scenes, sign-in chooser, and team workspace; adds more deliberate card hierarchy, table and form states, responsive navigation, and reduced-motion behavior; and suppresses the simulated pointer decoration.
+- **Server-Only Public Intake Boundary (`/api/public/*`)**: `anon` has zero direct Supabase Data API table or RPC access. Public requests (`/api/public/ask`, `/api/public/check`, `/api/public/feedback`, `/api/public/notices`) pass through Next.js Route Handlers with:
+  - Strict Zod schema validation, JSON content-type enforcement, body-size limits, and deep prototype-pollution detection (`__proto__`, `constructor`, `prototype`).
+  - **PII Guard (`src/lib/security/pii-guard.ts`)**: rejects accidental phone numbers, email addresses, national ID / FCN numbers, and unsafe URI schemes before storage.
+  - **Privacy-Preserving Rate Limiting (`src/lib/security/rate-limit.ts` & `private.consume_server_rate_limit`)**: keyed HMAC-SHA256 hashes of masked network prefixes (IPv4 `/24`, IPv6 `/56`) — raw client IPs are never stored.
+- **Role-Based Access Control & Safeguarding Isolation**:
+  - HTTP-only, `SameSite=Lax` SSR cookie sessions via `@supabase/ssr` verified with `supabase.auth.getUser()` on every protected request.
+  - Six roles enforced at both API RBAC (`src/lib/auth/rbac.ts`) and Postgres `FORCE ROW LEVEL SECURITY` (`supabase/migrations/202612310004_enterprise_rbac_audit_rls.sql`): `coordinator`, `safeguarding_focal`, `meal_lead`, `finance_ops`, `team`, and `partner`.
+  - **Safeguarding & PSEA reports** are isolated in `public.safeguarding_reports` — only `coordinator` and `safeguarding_focal` can read or triage them; general staff and partners receive `403`.
+- **Immutable Audit Trail (`public.audit_logs`)**: append-only log written via `private.write_audit_log`, readable only by `coordinator`.
+- **Partner `k`-Anonymity (`src/lib/security/k-anonymity.ts`)**: suppresses counts `1..4` as `<5` in both the Partner Portal and `5W` CSV exports, and neutralizes CSV formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`).
+- **HTTP Security Headers (`src/proxy.ts` & `next.config.ts`)**: `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, and `Cache-Control: no-store` on all API routes.
 
-## Open the preview
+## Local Setup
 
-Open `index.html` in a current desktop browser. The page is a prototype and already contains the project's Supabase URL and publishable key. A publishable/anon key is intended for browser use; never put a Supabase `service_role` key in this file.
-
-## Supabase setup
-
-For a new Supabase project, run `001_schema.sql`, `002_need_plan.sql`, and `003_case_code_privacy.sql` in that order. For a project that already has the first two migrations, run only `003_case_code_privacy.sql`.
-
-The existing prototype calls `ask_help`, `check_need`, and `send_feedback` RPCs and reads/writes workspace tables. The migrations enable row level security and reserve workspace table access for authenticated team members, while leaving the intake/status/feedback RPCs public by design.
-
-Before using real community data, verify the platform-provided `x-forwarded-for` header reaches PostgREST and review every table/RPC policy in the target project. The rate limits are per IPv4 /24 or IPv6 /56 prefix and can affect people sharing a network. Do not enter names or sensitive case details: the prototype is not an encrypted case-management system. This bundle does not include production credentials or apply any remote migration.
-
-## GitHub status
-
-The supplied ZIP had no Git remote configured and only contained one HTML file plus a README and two migrations. This bundle is ready to review, but it is not connected or pushed to a GitHub repository. No repository can be safely inferred from the ZIP.
-
-## Reference recordings
-
-The supplied recordings were reviewed for motion cadence and panel transitions. Their clinical examples and product wording are not reused as Org Workspace content.
-
-
-
-
-
+1. Copy `.env.example` to `.env.local` and set:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - `SUPABASE_SECRET_KEY` (server-only)
+   - `RATE_LIMIT_SALT` (random 32-byte hex secret)
+2. Apply migrations in `supabase/migrations/` in order (`202612310001` through `202612310004`).
+3. Run checks:
+   ```bash
+   npm run typecheck
+   npm run test:security
+   npm run build
+   ```

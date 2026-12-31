@@ -1,4 +1,21 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js / Vercel
+.next/
+out/
+.vercel/
+next-env.d.ts
+
+# Env & secrets
 .env
 .env.*
+!.env.example
+
+# OS & test artifacts
 .DS_Store
-node_modules/
+coverage/
+*.log
+*.tsbuildinfo

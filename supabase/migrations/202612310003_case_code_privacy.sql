@@ -1,10 +1,8 @@
 -- Privacy and abuse controls for public Org Workspace RPCs.
--- Apply after 001_schema.sql and 002_need_plan.sql.
--- Existing case records and references are preserved.
+-- Apply after 202612310001_initial_schema.sql and 202612310002_need_plan.sql.
 
 BEGIN;
 
--- New references have 122 bits of UUID randomness (32 hexadecimal characters).
 ALTER TABLE public.needs
   ALTER COLUMN code SET DEFAULT upper(replace(gen_random_uuid()::text, '-', ''));
 COMMENT ON COLUMN public.needs.code IS
@@ -14,7 +12,6 @@ CREATE SCHEMA IF NOT EXISTS private;
 REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA private TO authenticated, service_role;
 
--- Store a coarse network prefix instead of a full client IP, and expire it quickly.
 CREATE TABLE IF NOT EXISTS private.public_rpc_rate_limits (
   client_network cidr NOT NULL,
   action text NOT NULL CHECK (action IN ('ask_help', 'check_need', 'send_feedback')),
@@ -81,7 +78,6 @@ $$;
 REVOKE ALL ON FUNCTION private.consume_public_rpc_rate_limit(text, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.consume_public_rpc_rate_limit(text, integer) TO service_role;
 
--- The public status lookup returns only the minimum necessary fields.
 DROP FUNCTION IF EXISTS public.check_need(text);
 CREATE FUNCTION public.check_need(p_code text)
 RETURNS TABLE(stage int, kind text)
@@ -150,5 +146,3 @@ GRANT EXECUTE ON FUNCTION public.check_need(text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.send_feedback(text, text) TO anon, authenticated;
 
 COMMIT;
-
-
