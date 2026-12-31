@@ -913,14 +913,26 @@ button:active {
 
 @media (max-width: 640px) {
   .x-nav {
-    border-radius: 22px;
-    padding: 10px 12px;
+    top: 8px;
+    border-radius: 20px;
+    padding: 8px 10px;
+    min-height: 50px;
+  }
+  .x-nav > b {
+    font-size: 18px;
+  }
+  .x-nav-btns {
+    gap: 4px;
+  }
+  .x-nav button {
+    padding: 7px 11px;
+    font-size: 12px;
   }
   .x-nav a {
     display: none;
   }
   .x-head {
-    padding-top: 132px;
+    padding-top: 148px;
   }
   .x-cards {
     min-height: 230px;
@@ -1294,6 +1306,24 @@ th {
   margin-bottom: 12px;
 }
 
+.v9-shell .brand .mob-toggle {
+  display: none;
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: 500 12px/1 var(--font-sans), system-ui, sans-serif;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.v9-nav-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
 .v9-shell .brand .av {
   width: 38px;
   height: 38px;
@@ -1334,6 +1364,10 @@ th {
   margin-left: auto;
   font-size: 11px;
   opacity: .7;
+}
+
+.v9-shell > nav button.end {
+  margin-top: auto;
 }
 
 .v10ic {
@@ -1526,6 +1560,13 @@ th {
   font-style: normal;
   font-size: 12px;
   color: var(--mute);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.bento .ln:hover {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  border-radius: 10px;
 }
 
 .bento .ln em.x {
@@ -1902,7 +1943,8 @@ th {
 }
 
 .canvas {
-  width: max-content;
+  width: 100%;
+  max-width: 1120px;
   margin: auto;
 }
 
@@ -1912,19 +1954,26 @@ th {
   padding-bottom: 20px;
 }
 
+.top .node {
+  max-width: 248px;
+}
+
 .kids {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
   gap: 12px;
-  align-items: flex-start;
+  align-items: start;
 }
 
 .leg {
   display: grid;
   gap: 12px;
+  min-width: 0;
 }
 
 .node {
-  width: 228px;
+  width: 100%;
+  min-width: 0;
   padding: 16px;
 }
 
@@ -2199,26 +2248,54 @@ th {
   .v9-shell {
     grid-template-columns: 1fr;
     padding: 0;
+    gap: 0;
   }
   .v9-shell > nav {
     position: sticky;
     top: 0;
     z-index: 30;
     height: auto;
-    flex-direction: row;
+    max-height: 100vh;
+    flex-direction: column;
     border-radius: 0;
-    overflow-x: auto;
+    padding: 8px 12px;
+    overflow-y: auto;
   }
-  .grp,
-  .grp-b,
-  .grp-b > div {
-    display: contents;
+  .v9-shell .brand {
+    margin-bottom: 0;
+    padding: 6px 8px;
+    border: 0;
+    width: 100%;
   }
-  .grp-h {
+  .v9-shell .brand .mob-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .v9-nav-items {
     display: none;
+    padding: 10px 4px 6px;
+    border-top: 1px solid var(--line);
+    margin-top: 8px;
+  }
+  .v9-shell > nav.nav-open .v9-nav-items {
+    display: flex;
   }
   .v9-shell > main {
     border-radius: 0;
+    padding: 8px 14px 80px;
+  }
+  .appbar {
+    position: static;
+    border-radius: 18px;
+    padding: 10px 12px;
+    margin: 8px 0 18px;
+  }
+  .v9theme {
+    width: 44px;
+    height: 44px;
+    right: 12px;
+    bottom: 12px;
   }
 }
 

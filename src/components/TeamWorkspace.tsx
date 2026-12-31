@@ -664,6 +664,7 @@ export function TeamWorkspace(props: {
   const [tab, setTab] = useState<Tab>('brief');
   const [homeSubTab, setHomeSubTab] = useState<'Today' | 'Progress' | 'Organisation'>('Today');
   const [openGroup, setOpenGroup] = useState<string>('Needs');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activityLog, setActivityLog] = useState<string[]>([]);
@@ -842,11 +843,21 @@ export function TeamWorkspace(props: {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((v) => !v);
+      } else if (e.key === 'Escape' && (searchOpen || mobileNavOpen)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setSearchOpen(false);
+        setMobileNavOpen(false);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [searchOpen, mobileNavOpen]);
+
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    setMobileNavOpen(false);
+  };
 
   function guardDemoWrite(): boolean {
     if (props.demoMode) {
@@ -1203,85 +1214,112 @@ export function TeamWorkspace(props: {
 
   return (
     <div className="shell v9-shell">
-      <nav aria-label="Workspace navigation">
+      <nav
+        aria-label="Workspace navigation"
+        className={mobileNavOpen ? 'nav-open' : ''}
+      >
         <div className="brand">
           <span className="av">
             <BrandMark />
           </span>
           <span>Workspace</span>
+          <button
+            type="button"
+            className="mob-toggle"
+            aria-expanded={mobileNavOpen}
+            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            onClick={() => setMobileNavOpen((v) => !v)}
+          >
+            {mobileNavOpen ? 'Close' : 'Menu'}
+          </button>
         </div>
 
-        <button
-          type="button"
-          className={tab === 'brief' ? 'on' : ''}
-          onClick={() => setTab('brief')}
-        >
-          <NavIcon k="brief" />
-          <span>Home</span>
-        </button>
+        <div className="v9-nav-items">
+          <button
+            type="button"
+            className={tab === 'brief' ? 'on' : ''}
+            onClick={() => selectTab('brief')}
+          >
+            <NavIcon k="brief" />
+            <span>Home</span>
+          </button>
 
-        {navGroups.map((grp) => {
-          const isOpen = openGroup === grp.name;
-          return (
-            <div className={`grp ${isOpen ? 'open' : ''}`} key={grp.name}>
-              <div
-                className="grp-h"
-                role="button"
-                tabIndex={0}
-                aria-expanded={isOpen}
-                onClick={() => setOpenGroup(isOpen ? '' : grp.name)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setOpenGroup(isOpen ? '' : grp.name);
-                  }
-                }}
-              >
-                {grp.name}
-              </div>
-              <div className="grp-b">
-                <div>
-                  {grp.items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={tab === item.id ? 'on' : ''}
-                      onClick={() => setTab(item.id)}
-                    >
-                      <NavIcon k={item.id} />
-                      <span>{item.label}</span>
-                      {item.badge !== undefined && <em>{item.badge}</em>}
-                    </button>
-                  ))}
+          {navGroups.map((grp) => {
+            const isOpen = openGroup === grp.name;
+            return (
+              <div className={`grp ${isOpen ? 'open' : ''}`} key={grp.name}>
+                <div
+                  className="grp-h"
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenGroup(isOpen ? '' : grp.name)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setOpenGroup(isOpen ? '' : grp.name);
+                    }
+                  }}
+                >
+                  {grp.name}
+                </div>
+                <div className="grp-b">
+                  <div>
+                    {grp.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={tab === item.id ? 'on' : ''}
+                        onClick={() => selectTab(item.id)}
+                      >
+                        <NavIcon k={item.id} />
+                        <span>{item.label}</span>
+                        {item.badge !== undefined && <em>{item.badge}</em>}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
 
-        {standaloneItems.map((item) => (
+          {standaloneItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={tab === item.id ? 'on' : ''}
+              onClick={() => selectTab(item.id)}
+            >
+              <NavIcon k={item.id} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+
           <button
-            key={item.id}
             type="button"
-            className={tab === item.id ? 'on' : ''}
-            onClick={() => setTab(item.id)}
+            onClick={() => {
+              setMobileNavOpen(false);
+              setSearchOpen(true);
+            }}
           >
-            <NavIcon k={item.id} />
-            <span>{item.label}</span>
+            <NavIcon k="find" />
+            <span>Search</span>
+            <kbd>⌘K</kbd>
           </button>
-        ))}
-
-        <button type="button" onClick={() => setSearchOpen(true)}>
-          <NavIcon k="find" />
-          <span>Search</span>
-          <kbd>⌘K</kbd>
-        </button>
-        <button type="button" className="end" onClick={props.onHide}>
-          Hide screen
-        </button>
-        <button type="button" onClick={props.onSignOut}>
-          Sign out
-        </button>
+          <button
+            type="button"
+            className="end"
+            onClick={() => {
+              setMobileNavOpen(false);
+              props.onHide();
+            }}
+          >
+            Hide screen
+          </button>
+          <button type="button" onClick={props.onSignOut}>
+            Sign out
+          </button>
+        </div>
       </nav>
 
       <main>
@@ -3248,6 +3286,13 @@ export function TeamWorkspace(props: {
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearchOpen(false);
+                }
+              }}
               placeholder="Jump to a page or position"
               aria-label="Search"
             />
