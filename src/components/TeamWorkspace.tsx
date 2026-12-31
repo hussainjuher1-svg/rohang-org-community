@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   MEMBER_ROLES,
   NEED_PRIORITIES,
@@ -140,6 +140,47 @@ interface OrgSettingsRecord {
   readiness?: Record<string, boolean>;
 }
 
+interface OrgPerson {
+  id: number;
+  name: string;
+  boss: number | null;
+  duties: Array<[string, number]>;
+  checkedIn: boolean;
+  hue: number;
+}
+
+interface LocalGoal {
+  t: string;
+  who: number;
+  left: number;
+  kr: Array<[string, number, number]>;
+}
+
+interface LocalProject {
+  id: number;
+  title: string;
+  who: number;
+  stage: 0 | 1 | 2;
+  dueDays: number;
+  steps: Array<[string, boolean]>;
+}
+
+interface LocalTask {
+  id: number;
+  who: number;
+  title: string;
+  dueLabel: string;
+  overdue: boolean;
+  done: boolean;
+}
+
+interface LocalRequest {
+  id: number;
+  from: number;
+  title: string;
+  status: 'Waiting' | 'Approved' | 'Declined';
+}
+
 const STAGES = ['New', 'Sent', 'Received', 'Accepted', 'Resolved'];
 
 const PLAYBOOK: Record<string, string[]> = {
@@ -199,6 +240,136 @@ const UN_CHECKS = [
   ['Referral pathway', 'Which service takes which need'],
 ] as const;
 
+const FIELD_PREP_CHECKLIST = [
+  'Carry no name lists',
+  'Ask consent before referring',
+  'Phone charged, route shared',
+  'Know who the focal person is',
+];
+
+const SEASONAL_PREP = {
+  fire: [
+    'Water and sand at each block',
+    'A volunteer named for each block',
+    'Paths wide enough to get out',
+    'Cooking gas and wiring checked',
+  ],
+  rain: [
+    'Safe place agreed for each block',
+    'Drains cleared',
+    'Weak slopes reported',
+    'Documents kept in waterproof bags',
+  ],
+} as const;
+
+const INITIAL_PEOPLE: OrgPerson[] = [
+  'Coordinator|Set priorities|Meet site leaders|Review safety',
+  'Education|Run learning sessions|Support teachers|Enrol new arrivals',
+  'Protection|Follow up urgent needs|Make safe referrals|Guard privacy',
+  'Women and girls|Hold safe hours|Hear concerns|Link to services',
+  'Health referrals|Guide to clinics|Follow up patients|Share health notices',
+  'Fire and monsoon|Check hazards|Train volunteers|Plan safe points',
+  'Youth|Mentor young people|Run skills evenings|Include new voices',
+  'Language and culture|Teach the script|Keep stories alive|Translate notices',
+  'Community information|Check rumours|Share verified news|Collect questions',
+  'Volunteers|Welcome volunteers|Plan shifts|Look after wellbeing',
+  'Supplies|Count stock|Plan handouts|Record donations',
+  'Health volunteer|Visit households|Note needs|Escort to clinic',
+  'Block volunteer|Pass on notices|Spot hazards|Report back',
+].map((raw, i) => {
+  const [name = 'Team', ...d] = raw.split('|');
+  const hues = [18, 222, 262, 335, 208, 8, 248, 292, 225, 32, 42, 208, 225];
+  return {
+    id: i,
+    name,
+    boss: i === 0 ? null : i < 11 ? 0 : i === 11 ? 4 : 8,
+    duties: d.map((label, j) => [label, 35 + 5 * ((i * 7 + j * 5) % 13)]),
+    checkedIn: i % 3 !== 0,
+    hue: hues[i] ?? 22,
+  };
+});
+
+const INITIAL_GOALS: LocalGoal[] = [
+  {
+    t: 'Keep children learning',
+    who: 1,
+    left: 40,
+    kr: [
+      ['Sessions held', 45, 60],
+      ['Teachers active', 14, 16],
+    ],
+  },
+  {
+    t: 'Follow up every urgent need',
+    who: 2,
+    left: 20,
+    kr: [
+      ['Urgent needs followed up', 17, 30],
+      ['Referrals closed', 9, 25],
+    ],
+  },
+  {
+    t: 'Be ready for fire and monsoon',
+    who: 5,
+    left: 60,
+    kr: [
+      ['Blocks with a safety volunteer', 9, 12],
+      ['Households briefed', 140, 400],
+    ],
+  },
+];
+
+const INITIAL_PROJECTS: LocalProject[] = [
+  {
+    id: 1,
+    title: 'Learning timetable',
+    who: 1,
+    stage: 1,
+    dueDays: 12,
+    steps: [
+      ['Agree scope', true],
+      ['Do the work', true],
+      ['Review and sign off', false],
+    ],
+  },
+  {
+    id: 2,
+    title: 'Monsoon shelter checklist',
+    who: 5,
+    stage: 1,
+    dueDays: -2,
+    steps: [
+      ['Agree scope', true],
+      ['Do the work', false],
+      ['Review and sign off', false],
+    ],
+  },
+  {
+    id: 3,
+    title: 'Safe referral guide',
+    who: 2,
+    stage: 0,
+    dueDays: 20,
+    steps: [
+      ['Agree scope', false],
+      ['Do the work', false],
+      ['Review and sign off', false],
+    ],
+  },
+  {
+    id: 4,
+    title: 'First aid day',
+    who: 4,
+    stage: 2,
+    dueDays: -5,
+    steps: [
+      ['Agree scope', true],
+      ['Do the work', true],
+      ['Review and sign off', true],
+    ],
+  },
+];
+
 const SAMPLE_NEEDS: NeedRecord[] = [
   {
     id: 101,
@@ -212,7 +383,21 @@ const SAMPLE_NEEDS: NeedRecord[] = [
     stage: 0,
     sent_to: '',
     steps: [0],
-    created_at: new Date().toISOString(),
+    created_at: new Date(Date.now() - 30 * 3600_000).toISOString(),
+  },
+  {
+    id: 104,
+    code: 'SAMPLE-D4E5F6A7',
+    kind: 'Protection',
+    area: 'Block D',
+    detail: 'Family asks for a safer place',
+    priority: 'High',
+    urgent: true,
+    consent: false,
+    stage: 0,
+    sent_to: '',
+    steps: [],
+    created_at: new Date(Date.now() - 5 * 3600_000).toISOString(),
   },
   {
     id: 102,
@@ -226,23 +411,248 @@ const SAMPLE_NEEDS: NeedRecord[] = [
     stage: 1,
     sent_to: 'Health post',
     steps: [0, 1],
-    created_at: new Date().toISOString(),
+    created_at: new Date(Date.now() - 20 * 3600_000).toISOString(),
+  },
+  {
+    id: 105,
+    code: 'SAMPLE-B2C3D4E5',
+    kind: 'Food',
+    area: 'Block B',
+    detail: 'Household missed this distribution',
+    priority: 'Medium',
+    urgent: false,
+    consent: true,
+    stage: 0,
+    sent_to: '',
+    steps: [],
+    created_at: new Date(Date.now() - 8 * 3600_000).toISOString(),
+  },
+  {
+    id: 103,
+    code: 'SAMPLE-C3D4E5F6',
+    kind: 'Education',
+    area: 'Block B',
+    detail: 'New arrivals need learning places',
+    priority: 'Low',
+    urgent: false,
+    consent: false,
+    stage: 0,
+    sent_to: '',
+    steps: [],
+    created_at: new Date(Date.now() - 48 * 3600_000).toISOString(),
   },
 ];
 
+const SAMPLE_ACTIVITIES: ActivityRecord[] = [
+  {
+    id: 1,
+    sector: 'Education',
+    what: 'Learning session',
+    area: 'Block B',
+    day: new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10),
+    girls: 18,
+    boys: 21,
+    women: 2,
+    men: 1,
+    disability: 2,
+  },
+  {
+    id: 2,
+    sector: 'Protection',
+    what: 'Safety briefing',
+    area: 'Block C',
+    day: new Date(Date.now() - 864e5).toISOString().slice(0, 10),
+    girls: 0,
+    boys: 0,
+    women: 34,
+    men: 12,
+    disability: 3,
+  },
+];
+
+const SAMPLE_CONSULTATIONS: ConsultationRecord[] = [
+  {
+    id: 1,
+    session_date: '2026-12-18',
+    topic: 'Learning session timing',
+    method: 'Small-group dialogue',
+    participant_group: 'Caregivers and young people',
+    participant_count: 18,
+    signal: 'Current hours conflict with household and study responsibilities.',
+    decision: 'Test one later session each week and collect feedback.',
+    status: 'Action underway',
+  },
+  {
+    id: 2,
+    session_date: '2026-12-12',
+    topic: 'Access to community notices',
+    method: 'Open community conversation',
+    participant_group: 'Older people and people with disabilities',
+    participant_count: 11,
+    signal: 'Notices need larger text and a clearer verbal explanation.',
+    decision: 'Prepare a large-text version and a read-aloud option.',
+    status: 'Planned',
+  },
+  {
+    id: 3,
+    session_date: '2026-12-05',
+    topic: 'Water-point access',
+    method: 'Volunteer feedback round',
+    participant_group: 'Women and caregivers',
+    participant_count: 23,
+    signal: 'The route and opening information are not always clear.',
+    decision: 'Validate public service information with the responsible provider.',
+    status: 'In review',
+  },
+];
+
+const NAV_ICONS: Record<string, string[]> = {
+  brief: ['M4 11l8-7 8 7v9H4z', 'M10 20v-6h4v6'],
+  field: [
+    'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 3-6 0 2 1 3 2 3 1-2 1-5 1-8z',
+  ],
+  needs: ['M4 13c3 0 4 3 8 3s5-3 8-3v6H4z', 'M12 4v8M8 8h8'],
+  today: ['M5 17a7 7 0 0 1 14 0', 'M3 20h18M12 4v3'],
+  requests: ['M4 13h5a3 3 0 0 0 6 0h5v6H4z', 'M4 13l3-8h10l3 8'],
+  feedback: ['M4 5h16v11H11l-5 4v-4H4z'],
+  safeguarding: ['M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z', 'M9 12l2 2 4-4'],
+  safety: ['M5 20v-9a7 7 0 0 1 14 0v9', 'M9 20v-7a3 3 0 0 1 6 0v7'],
+  projects: ['M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v12h-4z'],
+  goals: ['M6 21V4', 'M6 5h12l-3 4 3 4H6'],
+  insights: ['M4 19c4 0 4-9 8-9s3 5 8-5'],
+  activity: ['M8 6h12M8 12h12M8 18h8', 'M4 6h.1M4 12h.1M4 18h.1'],
+  people: [
+    'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20a6 6 0 0 1 12 0',
+    'M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6',
+  ],
+  org: ['M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6z', 'M12 8v4M6 16v-4h12v4'],
+  quality: ['M5 4h14v17H5z', 'M8 13l3 3 5-6'],
+  programmes: ['M12 3l9 5-9 5-9-5z', 'M3 13l9 5 9-5'],
+  resources: ['M3 6h7l2 3h9v10H3z'],
+  governance: ['M3 9l9-6 9 6z', 'M6 10v8M12 10v8M18 10v8M3 21h18'],
+  sharing: ['M12 15V4M8 8l4-4 4 4', 'M5 13v7h14v-7'],
+  docs: ['M6 3h8l4 4v14H6z', 'M9 12h6M9 16h6'],
+  note: ['M5 4h14v17H5z', 'M9 2h6v4H9zM9 11h6M9 15h4'],
+  find: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M16 16l5 5'],
+  community: ['M3 12h4l3-7 4 14 3-7h4'],
+};
+
+function NavIcon({ k }: { k: string }) {
+  const paths = NAV_ICONS[k] ?? NAV_ICONS.brief ?? [];
+  return (
+    <svg className="v10ic" viewBox="0 0 24 24" aria-hidden="true">
+      {paths.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}
+
+function BrandMark() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <path
+        d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+        fill="currentColor"
+        transform="rotate(0 16 16)"
+      />
+      <path
+        d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+        fill="#c4573b"
+        transform="rotate(90 16 16)"
+      />
+      <path
+        d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+        fill="currentColor"
+        transform="rotate(180 16 16)"
+      />
+      <path
+        d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+        fill="currentColor"
+        transform="rotate(270 16 16)"
+      />
+    </svg>
+  );
+}
+
+function initials(name: string): string {
+  return name
+    .split(' ')
+    .map((w) => w[0] ?? '')
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+function avgDuty(p: OrgPerson): number {
+  if (!p.duties.length) return 0;
+  return Math.round(p.duties.reduce((s, d) => s + d[1], 0) / p.duties.length);
+}
+
+function dueHoursLeft(n: NeedRecord): number {
+  const days = n.priority === 'High' ? 1 : n.priority === 'Low' ? 7 : 3;
+  const dueMs = new Date(n.created_at).getTime() + days * 864e5;
+  return Math.round((dueMs - Date.now()) / 36e5);
+}
+
+function formatClock(n: NeedRecord): { text: string; bad: boolean; warn: boolean } {
+  if (n.stage === 4) return { text: 'Closed', bad: false, warn: false };
+  const h = dueHoursLeft(n);
+  if (h < 0) return { text: `${-h} h overdue`, bad: true, warn: false };
+  if (h < 48) return { text: `${h} h left`, bad: false, warn: h < 24 };
+  return { text: `${Math.round(h / 24)} days left`, bad: false, warn: false };
+}
+
 type Tab =
   | 'brief'
+  | 'field'
   | 'needs'
-  | 'activity'
+  | 'today'
+  | 'requests'
   | 'feedback'
   | 'safeguarding'
-  | 'community'
-  | 'programmes'
+  | 'safety'
+  | 'projects'
+  | 'goals'
+  | 'insights'
+  | 'activity'
+  | 'people'
+  | 'org'
   | 'quality'
+  | 'programmes'
   | 'resources'
   | 'governance'
   | 'sharing'
-  | 'safety';
+  | 'docs'
+  | 'note'
+  | 'find'
+  | 'community';
+
+const TAB_TITLES: Record<Tab, string> = {
+  brief: 'Home',
+  field: 'Response',
+  needs: 'Needs desk',
+  today: 'Today',
+  requests: 'Requests',
+  feedback: 'Feedback',
+  safeguarding: 'Safeguarding',
+  safety: 'Safety',
+  projects: 'Projects',
+  goals: 'Goals',
+  insights: 'Insights',
+  activity: 'Activity log',
+  people: 'People',
+  org: 'Org tree',
+  quality: 'UN readiness & Quality',
+  programmes: 'Programmes',
+  resources: 'Resources',
+  governance: 'Governance & RBAC',
+  sharing: 'Sharing',
+  docs: 'Docs',
+  note: 'Field brief',
+  find: 'Find',
+  community: 'Community pulse',
+};
 
 export function TeamWorkspace(props: {
   user: SignedInUser | null;
@@ -252,13 +662,35 @@ export function TeamWorkspace(props: {
   onToast: (msg: string) => void;
 }) {
   const [tab, setTab] = useState<Tab>('brief');
+  const [homeSubTab, setHomeSubTab] = useState<'Today' | 'Progress' | 'Organisation'>('Today');
+  const [openGroup, setOpenGroup] = useState<string>('Needs');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activityLog, setActivityLog] = useState<string[]>([]);
+
   const [needs, setNeeds] = useState<NeedRecord[]>(props.demoMode ? SAMPLE_NEEDS : []);
   const [selectedNeedId, setSelectedNeedId] = useState<number | null>(null);
-  const [activities, setActivities] = useState<ActivityRecord[]>([]);
+  const [activities, setActivities] = useState<ActivityRecord[]>(
+    props.demoMode ? SAMPLE_ACTIVITIES : [],
+  );
   const [notices, setNotices] = useState<NoticeRecord[]>([]);
-  const [feedback, setFeedback] = useState<FeedbackRecord[]>([]);
+  const [feedback, setFeedback] = useState<FeedbackRecord[]>(
+    props.demoMode
+      ? [
+          {
+            id: 1,
+            kind: 'Complaint',
+            body: 'Path to the water point is dark at night',
+            status: 'open',
+            created_at: new Date().toISOString(),
+          },
+        ]
+      : [],
+  );
   const [safeguarding, setSafeguarding] = useState<SafeguardingRecord[]>([]);
-  const [consultations, setConsultations] = useState<ConsultationRecord[]>([]);
+  const [consultations, setConsultations] = useState<ConsultationRecord[]>(
+    props.demoMode ? SAMPLE_CONSULTATIONS : [],
+  );
   const [programmes, setProgrammes] = useState<ProgrammeRecord[]>([]);
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [stockItems, setStockItems] = useState<StockItemRecord[]>([]);
@@ -275,12 +707,54 @@ export function TeamWorkspace(props: {
     readiness: {},
   });
 
-  // Form states
+  // Org interactive states
+  const [people, setPeople] = useState<OrgPerson[]>(INITIAL_PEOPLE);
+  const [peopleQuery, setPeopleQuery] = useState('');
+  const [orgFilter, setOrgFilter] = useState<'all' | 'behind' | 'out'>('all');
+  const [goals, setGoals] = useState<LocalGoal[]>(INITIAL_GOALS);
+  const [projects, setProjects] = useState<LocalProject[]>(INITIAL_PROJECTS);
+  const [newProjectTitle, setNewProjectTitle] = useState('');
+  const [tasks, setTasks] = useState<LocalTask[]>([
+    { id: 1, who: 0, title: 'Review safety rules', dueLabel: '3 Jan', overdue: false, done: false },
+    { id: 2, who: 2, title: 'Follow up two referrals', dueLabel: 'Yesterday', overdue: true, done: false },
+    { id: 3, who: 1, title: 'Print learning timetable', dueLabel: '2 Jan', overdue: false, done: false },
+  ]);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [dailyReport, setDailyReport] = useState('');
+  const [reqs, setReqs] = useState<LocalRequest[]>([
+    { id: 1, from: 4, title: 'Supplies: first aid kits', status: 'Waiting' },
+    { id: 2, from: 11, title: 'Time away: Thursday', status: 'Waiting' },
+  ]);
+  const [docs, setDocs] = useState([
+    {
+      t: 'How we protect each other',
+      b: 'Record needs, never names.\nNo phone numbers, ID numbers or photos.\nShare only what a partner needs.\nHide the screen if someone you do not trust is near.',
+    },
+    {
+      t: 'Referral steps',
+      b: 'Ask permission first. Log the need. Refer it. Follow up within three days.',
+    },
+  ]);
+  const [activeDocIdx, setActiveDocIdx] = useState(0);
+
+  // Field brief & Find & Response states
+  const [fieldChecks, setFieldChecks] = useState<Record<number, boolean>>({});
+  const [findQuery, setFindQuery] = useState('');
+  const [findKind, setFindKind] = useState('');
+  const [findBlock, setFindBlock] = useState('');
+  const [respKind, setRespKind] = useState<'Fire' | 'Flood or landslide'>('Fire');
+  const [respBlock, setRespBlock] = useState('');
+  const [respPrep, setRespPrep] = useState<Record<string, boolean>>({});
+  const [incidents, setIncidents] = useState<
+    Array<{ id: number; kind: string; block: string; done: number[]; startedAt: string }>
+  >([]);
+
+  // Form states for backend CRUD
   const [nKind, setNKind] = useState<(typeof NEED_TYPES)[number]>('Health');
   const [nArea, setNArea] = useState('');
   const [nDetail, setNDetail] = useState('');
-  const [nPriority, setNPriority] =
-    useState<(typeof NEED_PRIORITIES)[number]>('Medium');
+  const [nPriority, setNPriority] = useState<(typeof NEED_PRIORITIES)[number]>('Medium');
+  const [caseFilter, setCaseFilter] = useState<'Open' | 'Overdue' | 'High priority' | 'Closed'>('Open');
 
   const [aSector, setASector] = useState<string>(SECTORS[0]);
   const [aWhat, setAWhat] = useState('');
@@ -292,7 +766,6 @@ export function TeamWorkspace(props: {
   const [aDisability, setADisability] = useState(0);
 
   const [noticeText, setNoticeText] = useState('');
-
   const [cTopic, setCTopic] = useState('');
   const [cGroup, setCGroup] = useState('Women and girls');
   const [cCount, setCCount] = useState(12);
@@ -314,6 +787,10 @@ export function TeamWorkspace(props: {
     (props.user?.role === 'coordinator' ||
       props.user?.role === 'safeguarding_focal');
   const isCoordinator = !props.demoMode && props.user?.role === 'coordinator';
+
+  const recordLog = (entry: string) => {
+    setActivityLog((prev) => [`Coordinator: ${entry}`, ...prev].slice(0, 20));
+  };
 
   async function refreshAll() {
     if (props.demoMode) return;
@@ -360,6 +837,17 @@ export function TeamWorkspace(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.demoMode, props.user?.id]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   function guardDemoWrite(): boolean {
     if (props.demoMode) {
       props.onToast('Sample preview is read-only. Sign in to save to Supabase.');
@@ -386,18 +874,14 @@ export function TeamWorkspace(props: {
     if (!res.ok) return props.onToast(data.error || 'Unable to log need.');
     setNArea('');
     setNDetail('');
+    recordLog(`Need logged (${nKind})`);
     props.onToast('Need logged.');
     refreshAll();
   }
 
   async function updateNeed(
     id: number,
-    patch: Partial<{
-      stage: number;
-      sent_to: string;
-      consent: boolean;
-      steps: number[];
-    }>,
+    patch: Partial<{ stage: number; sent_to: string; consent: boolean; steps: number[] }>,
   ) {
     if (guardDemoWrite()) return;
     const res = await fetch('/api/team/needs', {
@@ -407,6 +891,7 @@ export function TeamWorkspace(props: {
     });
     const data = await res.json();
     if (!res.ok) return props.onToast(data.error || 'Update failed.');
+    recordLog(`Updated case #${id}`);
     props.onToast('Case updated.');
     refreshAll();
   }
@@ -437,6 +922,7 @@ export function TeamWorkspace(props: {
     setAWomen(0);
     setAMen(0);
     setADisability(0);
+    recordLog(`Activity logged (${aSector})`);
     props.onToast('Activity recorded.');
     refreshAll();
   }
@@ -452,6 +938,7 @@ export function TeamWorkspace(props: {
     const data = await res.json();
     if (!res.ok) return props.onToast(data.error || 'Unable to post notice.');
     setNoticeText('');
+    recordLog('Notice published');
     props.onToast('Notice published.');
     refreshAll();
   }
@@ -606,164 +1093,1266 @@ export function TeamWorkspace(props: {
     refreshAll();
   }
 
-  const openNeeds = needs.filter((n) => n.stage < 4);
-  const urgentOpen = openNeeds.filter((n) => n.priority === 'High');
+  const openNeeds = useMemo(
+    () =>
+      needs
+        .filter((n) => n.stage < 4)
+        .sort((a, b) => dueHoursLeft(a) - dueHoursLeft(b)),
+    [needs],
+  );
+  const overdueCount = openNeeds.filter((n) => dueHoursLeft(n) < 0).length;
   const selectedNeed = needs.find((n) => n.id === selectedNeedId) ?? null;
 
+  const isDrySeason = new Date().getMonth() > 9 || new Date().getMonth() < 3;
+  const seasonKey = isDrySeason ? 'fire' : 'rain';
+  const seasonChecklist = SEASONAL_PREP[seasonKey];
+
+  const blocks = useMemo(() => {
+    const names = new Set(['Block A', 'Block B', 'Block C', 'Block D']);
+    for (const n of openNeeds) if (n.area) names.add(n.area);
+    return [...names].sort();
+  }, [openNeeds]);
+
+  const waitingReqs = reqs.filter((r) => r.status === 'Waiting');
+
+  const navGroups: Array<{
+    name: string;
+    items: Array<{ id: Tab; label: string; badge?: number }>;
+  }> = [
+    {
+      name: 'Needs',
+      items: [
+        { id: 'field', label: 'Response' },
+        { id: 'needs', label: 'Needs desk' },
+        { id: 'today', label: 'Today' },
+        { id: 'requests', label: 'Requests', badge: waitingReqs.length || undefined },
+        { id: 'feedback', label: 'Feedback' },
+        ...(canSafeguarding
+          ? [{ id: 'safeguarding' as const, label: 'Safeguarding', badge: safeguarding.length || undefined }]
+          : []),
+        { id: 'safety', label: 'Safety' },
+      ],
+    },
+    {
+      name: 'Work',
+      items: [
+        { id: 'projects', label: 'Projects' },
+        { id: 'goals', label: 'Goals' },
+        { id: 'insights', label: 'Insights' },
+        { id: 'activity', label: 'Activity log' },
+      ],
+    },
+    {
+      name: 'People',
+      items: [
+        { id: 'people', label: 'People' },
+        { id: 'org', label: 'Org tree' },
+      ],
+    },
+    {
+      name: 'Partners and knowledge',
+      items: [
+        { id: 'quality', label: 'UN readiness' },
+        { id: 'programmes', label: 'Programmes' },
+        { id: 'resources', label: 'Resources' },
+        ...(isCoordinator ? [{ id: 'governance' as const, label: 'Governance & RBAC' }] : []),
+        { id: 'sharing', label: 'Sharing' },
+        { id: 'docs', label: 'Docs' },
+      ],
+    },
+  ];
+
+  const standaloneItems: Array<{ id: Tab; label: string }> = [
+    { id: 'note', label: 'Field brief' },
+    { id: 'find', label: 'Find' },
+    { id: 'community', label: 'Community pulse' },
+  ];
+
+  const searchItems = (Object.keys(TAB_TITLES) as Tab[])
+    .filter((id) => id !== 'safeguarding' || canSafeguarding)
+    .filter((id) => id !== 'governance' || isCoordinator)
+    .filter((id) =>
+      TAB_TITLES[id].toLowerCase().includes(searchQuery.toLowerCase()),
+    );
+
+  const me = people[0] as OrgPerson;
+  const meanProgress = Math.round(
+    people.reduce((s, p) => s + avgDuty(p), 0) / people.length,
+  );
+  const filteredPeople = people.filter((p) =>
+    `${p.name} ${avgDuty(p) < 60 ? 'behind' : 'on track'}`
+      .toLowerCase()
+      .includes(peopleQuery.toLowerCase()),
+  );
+
+  const filteredNeeds = needs.filter((n) => {
+    if (caseFilter === 'Open') return n.stage < 4;
+    if (caseFilter === 'Overdue') return n.stage < 4 && dueHoursLeft(n) < 0;
+    if (caseFilter === 'High priority') return n.stage < 4 && n.priority === 'High';
+    return n.stage === 4;
+  });
+
+  const findHits = openNeeds.filter(
+    (n) =>
+      (!findBlock || n.area === findBlock) &&
+      (!findKind || n.kind === findKind) &&
+      `${n.detail} ${n.area} ${n.kind}`
+        .toLowerCase()
+        .includes(findQuery.toLowerCase()),
+  );
+
   return (
-    <div className="shell">
-      <nav>
+    <div className="shell v9-shell">
+      <nav aria-label="Workspace navigation">
         <div className="brand">
-          <span aria-hidden="true">◆</span>
+          <span className="av">
+            <BrandMark />
+          </span>
           <span>Workspace</span>
         </div>
 
-        <small>Daily work</small>
-        <button className={tab === 'brief' ? 'on' : ''} onClick={() => setTab('brief')}>
-          Home
-        </button>
-        <button className={tab === 'needs' ? 'on' : ''} onClick={() => setTab('needs')}>
-          Needs desk ({openNeeds.length})
-        </button>
         <button
-          className={tab === 'activity' ? 'on' : ''}
-          onClick={() => setTab('activity')}
+          type="button"
+          className={tab === 'brief' ? 'on' : ''}
+          onClick={() => setTab('brief')}
         >
-          Activity log
-        </button>
-        <button
-          className={tab === 'feedback' ? 'on' : ''}
-          onClick={() => setTab('feedback')}
-        >
-          Feedback
+          <NavIcon k="brief" />
+          <span>Home</span>
         </button>
 
-        {canSafeguarding && (
-          <>
-            <small>Restricted</small>
-            <button
-              className={tab === 'safeguarding' ? 'on' : ''}
-              onClick={() => setTab('safeguarding')}
-            >
-              Safeguarding ({safeguarding.length})
-            </button>
-          </>
-        )}
+        {navGroups.map((grp) => {
+          const isOpen = openGroup === grp.name;
+          return (
+            <div className={`grp ${isOpen ? 'open' : ''}`} key={grp.name}>
+              <div
+                className="grp-h"
+                role="button"
+                tabIndex={0}
+                aria-expanded={isOpen}
+                onClick={() => setOpenGroup(isOpen ? '' : grp.name)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setOpenGroup(isOpen ? '' : grp.name);
+                  }
+                }}
+              >
+                {grp.name}
+              </div>
+              <div className="grp-b">
+                <div>
+                  {grp.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={tab === item.id ? 'on' : ''}
+                      onClick={() => setTab(item.id)}
+                    >
+                      <NavIcon k={item.id} />
+                      <span>{item.label}</span>
+                      {item.badge !== undefined && <em>{item.badge}</em>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        })}
 
-        <small>Organization</small>
-        <button
-          className={tab === 'community' ? 'on' : ''}
-          onClick={() => setTab('community')}
-        >
-          Community pulse
-        </button>
-        <button
-          className={tab === 'programmes' ? 'on' : ''}
-          onClick={() => setTab('programmes')}
-        >
-          Programmes
-        </button>
-        <button
-          className={tab === 'quality' ? 'on' : ''}
-          onClick={() => setTab('quality')}
-        >
-          Quality & UN readiness
-        </button>
-        <button
-          className={tab === 'resources' ? 'on' : ''}
-          onClick={() => setTab('resources')}
-        >
-          Resources
-        </button>
-        {isCoordinator && (
+        {standaloneItems.map((item) => (
           <button
-            className={tab === 'governance' ? 'on' : ''}
-            onClick={() => setTab('governance')}
+            key={item.id}
+            type="button"
+            className={tab === item.id ? 'on' : ''}
+            onClick={() => setTab(item.id)}
           >
-            Governance & RBAC
+            <NavIcon k={item.id} />
+            <span>{item.label}</span>
           </button>
-        )}
-        <button
-          className={tab === 'sharing' ? 'on' : ''}
-          onClick={() => setTab('sharing')}
-        >
-          Sharing & Notices
-        </button>
-        <button className={tab === 'safety' ? 'on' : ''} onClick={() => setTab('safety')}>
-          Safety
-        </button>
+        ))}
 
-        <small>Account</small>
-        <button onClick={props.onHide}>Hide screen (Esc×2)</button>
-        <button onClick={props.onSignOut}>Sign out</button>
+        <button type="button" onClick={() => setSearchOpen(true)}>
+          <NavIcon k="find" />
+          <span>Search</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <button type="button" className="end" onClick={props.onHide}>
+          Hide screen
+        </button>
+        <button type="button" onClick={props.onSignOut}>
+          Sign out
+        </button>
       </nav>
 
       <main>
+        <header className="appbar">
+          <span>
+            Organization / <b>{TAB_TITLES[tab]}</b>
+          </span>
+          <button
+            type="button"
+            className="s"
+            onClick={() => setSearchOpen(true)}
+          >
+            Search or run a command ⌘K
+          </button>
+          <button
+            type="button"
+            className="p"
+            onClick={() => setTab('needs')}
+          >
+            Log a need
+          </button>
+        </header>
+
         {props.demoMode && (
           <div className="banner">
-            Read-only sample preview mode. Sign in with a Supabase team account to
-            persist changes or view restricted registers.
+            Read-only sample preview mode. Sign in with a Supabase team account
+            to save changes or inspect restricted registers.
           </div>
         )}
 
         {tab === 'brief' && (
           <>
+            <div className="hero2">
+              <h1>
+                {openNeeds.length} need{openNeeds.length === 1 ? ' is' : 's are'}{' '}
+                open. {overdueCount ? `${overdueCount} overdue.` : 'None overdue.'}
+              </h1>
+              <p className="sub">
+                {new Date().toLocaleDateString('en-GB', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                })}
+                . Start at the top of the list.
+              </p>
+            </div>
+
+            <div className="v6tabs" role="tablist" aria-label="Home sections">
+              {(['Today', 'Progress', 'Organisation'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={homeSubTab === k}
+                  onClick={() => setHomeSubTab(k)}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+
+            {homeSubTab === 'Today' && (
+              <div className="bento">
+                <section className="w">
+                  <h3>Do these next</h3>
+                  {openNeeds.slice(0, 5).map((n) => {
+                    const clk = formatClock(n);
+                    return (
+                      <button
+                        type="button"
+                        className="ln"
+                        key={n.id}
+                        onClick={() => {
+                          setSelectedNeedId(n.id);
+                          setTab('needs');
+                        }}
+                      >
+                        <span>
+                          {n.detail}
+                          <br />
+                          <em>{n.area}</em>
+                        </span>
+                        <em className={clk.bad ? 'x' : ''}>{clk.text}</em>
+                      </button>
+                    );
+                  })}
+                  {openNeeds.length === 0 && <p>Nothing waiting.</p>}
+                </section>
+
+                <section>
+                  <h3>By block</h3>
+                  <div className="sq">
+                    {blocks.slice(0, 4).map((b) => {
+                      const c = openNeeds.filter((n) => n.area === b).length;
+                      return (
+                        <div
+                          key={b}
+                          style={{ '--w': `${Math.min(40, c * 14)}%` } as React.CSSProperties}
+                        >
+                          {b}
+                          <b>{c}</b>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {homeSubTab === 'Progress' && (
+              <div className="bento">
+                <section>
+                  <h3>Goals</h3>
+                  {goals.map((g) => {
+                    const pct = Math.round(
+                      (g.kr.reduce((a, k) => a + Math.min(1, k[1] / k[2]), 0) /
+                        g.kr.length) *
+                        100,
+                    );
+                    return (
+                      <div key={g.t} style={{ marginBottom: 14 }}>
+                        <div className="row" style={{ justifyContent: 'space-between' }}>
+                          <span>{g.t}</span>
+                          <b>{pct}%</b>
+                        </div>
+                        <div className="meter">
+                          <i style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </section>
+
+                <section className="w">
+                  <h3>What changed</h3>
+                  {activityLog.slice(0, 5).map((entry, idx) => (
+                    <div className="ln" key={idx}>
+                      <span>{entry}</span>
+                    </div>
+                  ))}
+                  {activityLog.length === 0 && (
+                    <p className="sub">Actions your team takes appear here.</p>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {homeSubTab === 'Organisation' && (
+              <>
+                <h2 className="sec">The organisation at a glance</h2>
+                <div className="ex-grid four">
+                  {(
+                    [
+                      [consultations.length, 'Listening records', 'community'],
+                      [programmes.length || 5, 'Programme areas', 'programmes'],
+                      [people.length, 'Positions tracked', 'people'],
+                      [openNeeds.length, 'Open community needs', 'needs'],
+                    ] as ReadonlyArray<readonly [number, string, Tab]>
+                  ).map(([val, label, dest]) => (
+                    <button
+                      type="button"
+                      key={String(label)}
+                      className="box ex-home-tile"
+                      onClick={() => setTab(dest)}
+                    >
+                      <b>{val}</b>
+                      <span>{label}</span>
+                      <small>Open workspace →</small>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {tab === 'field' && (
+          <>
             <div className="ph">
               <div>
-                <small>
-                  {props.user?.role ?? 'sample'} ·{' '}
-                  {props.user?.positionTitle ?? 'Preview'}
-                </small>
-                <h1>Good day, {props.user?.displayName ?? 'Team'}</h1>
-                <p className="sub">
-                  Urgent open needs: {urgentOpen.length}. Every action is server-validated
-                  and audit-logged.
+                <h1>Response</h1>
+              </div>
+            </div>
+            <div className="season">
+              <div>
+                <h2>
+                  {isDrySeason
+                    ? 'Dry season. Fire risk is high.'
+                    : 'Rain and storm season.'}
+                </h2>
+                <p>
+                  Check each block is ready, and start a response as soon as
+                  something is reported.
                 </p>
               </div>
-              <button className="hot" onClick={() => setTab('needs')}>
-                Open needs desk
+              <b>
+                {seasonChecklist.filter((_, i) => respPrep[`${seasonKey}${i}`]).length}{' '}
+                of {seasonChecklist.length} ready
+              </b>
+            </div>
+
+            <h2 className="sec">Where help is needed</h2>
+            <p className="sub">
+              Open needs by block. A stronger colour means more waiting. No names
+              or map locations are stored.
+            </p>
+            <div className="blocks">
+              {blocks.map((b) => {
+                const list = openNeeds.filter((n) => n.area === b);
+                const urgCount = list.filter((n) => n.priority === 'High').length;
+                return (
+                  <button
+                    type="button"
+                    key={b}
+                    className="blk"
+                    style={{ '--w': `${Math.min(30, list.length * 10)}%` } as React.CSSProperties}
+                    onClick={() => setRespBlock(b)}
+                  >
+                    <span>{b}</span>
+                    <b>{list.length}</b>
+                    <small>{urgCount} urgent</small>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="cols">
+              <div>
+                <section className="box inc">
+                  <h3>Start a response</h3>
+                  <div className="f">
+                    <select
+                      value={respKind}
+                      onChange={(e) =>
+                        setRespKind(e.target.value as 'Fire' | 'Flood or landslide')
+                      }
+                    >
+                      <option value="Fire">Fire</option>
+                      <option value="Flood or landslide">Flood or landslide</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={respBlock}
+                      onChange={(e) => setRespBlock(e.target.value)}
+                      placeholder="Block, e.g. Block D"
+                    />
+                    <button
+                      type="button"
+                      className="go"
+                      onClick={() => {
+                        if (!respBlock.trim()) return;
+                        setIncidents((prev) => [
+                          {
+                            id: Date.now(),
+                            kind: respKind,
+                            block: respBlock.trim(),
+                            done: [],
+                            startedAt: new Date().toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            }),
+                          },
+                          ...prev,
+                        ]);
+                        recordLog(`Response started in ${respBlock.trim()}`);
+                        props.onToast(`Response started in ${respBlock.trim()}`);
+                      }}
+                    >
+                      Start response
+                    </button>
+                  </div>
+                </section>
+
+                {incidents.map((inc) => (
+                  <section className="box inc" key={inc.id}>
+                    <h3>
+                      {inc.kind} in {inc.block}
+                    </h3>
+                    <small>Started {inc.startedAt}</small>
+                    {[
+                      'Check immediate safety',
+                      'Account for children & older people',
+                      'Refer damaged households by code',
+                    ].map((stepLabel, idx) => (
+                      <label key={stepLabel}>
+                        <input
+                          type="checkbox"
+                          checked={inc.done.includes(idx)}
+                          onChange={(e) =>
+                            setIncidents((prev) =>
+                              prev.map((x) =>
+                                x.id === inc.id
+                                  ? {
+                                      ...x,
+                                      done: e.target.checked
+                                        ? [...x.done, idx]
+                                        : x.done.filter((d) => d !== idx),
+                                    }
+                                  : x,
+                              ),
+                            )
+                          }
+                        />
+                        <span>{stepLabel}</span>
+                      </label>
+                    ))}
+                  </section>
+                ))}
+              </div>
+
+              <section className="box inc">
+                <h3>Get ready</h3>
+                {seasonChecklist.map((item, idx) => (
+                  <label key={item}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(respPrep[`${seasonKey}${idx}`])}
+                      onChange={(e) =>
+                        setRespPrep((prev) => ({
+                          ...prev,
+                          [`${seasonKey}${idx}`]: e.target.checked,
+                        }))
+                      }
+                    />
+                    <span>{item}</span>
+                  </label>
+                ))}
+              </section>
+            </div>
+          </>
+        )}
+
+        {tab === 'note' && (
+          <>
+            <div className="ph">
+              <div>
+                <h1>This week in our blocks</h1>
+              </div>
+              <button
+                type="button"
+                className="hot"
+                onClick={() => {
+                  const text = openNeeds
+                    .map((n) => `${n.area}: ${n.detail} (${n.code.slice(0, 10)})`)
+                    .join('\n');
+                  navigator.clipboard?.writeText(text).catch(() => {});
+                  props.onToast('Field brief copied.');
+                }}
+              >
+                Copy brief
               </button>
             </div>
 
-            <div className="kpis">
-              <div className="box">
-                <b>{openNeeds.length}</b>
-                <small>Open needs</small>
-              </div>
-              <div className="box">
-                <b>{urgentOpen.length}</b>
-                <small>High priority</small>
-              </div>
-              <div className="box">
-                <b>{activities.length}</b>
-                <small>Activity logs</small>
-              </div>
-              <div className="box">
-                <b>{programmes.length}</b>
-                <small>Programmes</small>
+            <div className="fb">
+              <article>
+                <small>Tap a highlighted need to act on it</small>
+                {openNeeds.map((n) => (
+                  <p key={n.id}>
+                    In {n.area},{' '}
+                    <button
+                      type="button"
+                      className="term"
+                      onClick={() => {
+                        setSelectedNeedId(n.id);
+                        setTab('needs');
+                      }}
+                    >
+                      {n.detail}
+                    </button>{' '}
+                    {dueHoursLeft(n) < 0 ? 'is overdue' : 'is waiting'} with{' '}
+                    {n.sent_to || 'our team'}.
+                  </p>
+                ))}
+                {openNeeds.length === 0 && <p>No open needs this week.</p>}
+              </article>
+
+              <aside>
+                <h2>Before you go to the block</h2>
+                {FIELD_PREP_CHECKLIST.map((label, idx) => (
+                  <label key={label}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(fieldChecks[idx])}
+                      onChange={(e) =>
+                        setFieldChecks((prev) => ({
+                          ...prev,
+                          [idx]: e.target.checked,
+                        }))
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </aside>
+            </div>
+          </>
+        )}
+
+        {tab === 'find' && (
+          <>
+            <div className="stage">
+              <h1>Which need are you looking for?</h1>
+              <input
+                aria-label="Search needs"
+                placeholder="roof, clinic, school"
+                value={findQuery}
+                onChange={(e) => setFindQuery(e.target.value)}
+              />
+              <div className="chips">
+                {NEED_TYPES.map((t) => (
+                  <button
+                    type="button"
+                    key={t}
+                    className={findKind === t ? 'on' : ''}
+                    onClick={() => setFindKind(findKind === t ? '' : t)}
+                  >
+                    {t}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="box">
-              <h2>Attention queue</h2>
-              {urgentOpen.map((n) => (
-                <div className="line" key={n.id}>
-                  <span className="grow">
-                    <b>{n.kind}</b> · {n.area} — {n.detail}
-                  </span>
+            <div className="map">
+              {[...new Set(openNeeds.map((n) => n.area))].sort().map((b) => {
+                const list = openNeeds.filter((n) => n.area === b);
+                return (
                   <button
-                    onClick={() => {
-                      setSelectedNeedId(n.id);
-                      setTab('needs');
-                    }}
+                    type="button"
+                    key={b}
+                    className={findBlock === b ? 'on' : ''}
+                    onClick={() => setFindBlock(findBlock === b ? '' : b)}
                   >
-                    Open ({STAGES[n.stage]})
+                    <svg viewBox="0 0 120 60" aria-hidden="true">
+                      <path d="M0 54q60-12 120 0v6H0z" fill="#b9ab8c" />
+                      {list.slice(0, 3).map((n, i) => {
+                        const x = 8 + i * 38;
+                        return (
+                          <g key={n.id}>
+                            <path
+                              d={`M${x} 34l14-14 14 14z`}
+                              fill={n.priority === 'High' ? '#e4632a' : '#4a4640'}
+                            />
+                            <path d={`M${x + 3} 34h22v20h-22z`} fill="#c29a52" />
+                            <path d={`M${x + 11} 42h7v12h-7z`} fill="#5b4520" />
+                          </g>
+                        );
+                      })}
+                    </svg>
+                    <b>{b}</b> {list.length} open
                   </button>
+                );
+              })}
+            </div>
+
+            <div className="hits">
+              {findHits.map((n) => (
+                <button
+                  type="button"
+                  key={n.id}
+                  onClick={() => {
+                    setSelectedNeedId(n.id);
+                    setTab('needs');
+                  }}
+                >
+                  <span>{n.detail}</span>
+                  <small>
+                    {n.area} · {n.kind}
+                    <br />
+                    {dueHoursLeft(n) < 0 ? 'Overdue' : `${n.priority} priority`}
+                  </small>
+                </button>
+              ))}
+              {findHits.length === 0 && (
+                <p>No open need matches. Clear a filter.</p>
+              )}
+            </div>
+          </>
+        )}
+
+        {tab === 'today' && (
+          <>
+            <div className="head">
+              <div>
+                <h1>Good evening, {me.name}</h1>
+                <p className="sub">
+                  Open tasks: {tasks.filter((t) => !t.done).length}. Overdue:{' '}
+                  {tasks.filter((t) => t.overdue && !t.done).length}.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={me.checkedIn ? '' : 'hot'}
+                onClick={() => {
+                  setPeople((prev) =>
+                    prev.map((p, idx) =>
+                      idx === 0 ? { ...p, checkedIn: !p.checkedIn } : p,
+                    ),
+                  );
+                  recordLog('Checked in');
+                  props.onToast('Check-in updated.');
+                }}
+              >
+                {me.checkedIn ? '✓ Checked in' : 'Check in'}
+              </button>
+            </div>
+
+            <div className="duties">
+              {me.duties.map(([label, val], j) => (
+                <section
+                  className="box"
+                  key={label}
+                  style={{ '--c': val < 60 ? 'var(--hot)' : 'var(--ok)' } as React.CSSProperties}
+                >
+                  <div
+                    className="ring big"
+                    style={{ '--p': val } as React.CSSProperties}
+                  >
+                    <b>{val}</b>
+                  </div>
+                  <h3>{label}</h3>
+                  <input
+                    type="range"
+                    step={5}
+                    min={0}
+                    max={100}
+                    value={val}
+                    aria-label={label}
+                    style={{ '--v': `${val}%` } as React.CSSProperties}
+                    onChange={(e) => {
+                      const nextVal = Number(e.target.value);
+                      setPeople((prev) =>
+                        prev.map((p, idx) =>
+                          idx === 0
+                            ? {
+                                ...p,
+                                duties: p.duties.map((d, di) =>
+                                  di === j ? [d[0], nextVal] : d,
+                                ),
+                              }
+                            : p,
+                        ),
+                      );
+                    }}
+                  />
+                </section>
+              ))}
+            </div>
+
+            <div className="cols">
+              <section className="box">
+                <h2>Tasks by deadline</h2>
+                {tasks.map((t) => (
+                  <label className="line" key={t.id}>
+                    <input
+                      type="checkbox"
+                      checked={t.done}
+                      onChange={(e) =>
+                        setTasks((prev) =>
+                          prev.map((x) =>
+                            x.id === t.id ? { ...x, done: e.target.checked } : x,
+                          ),
+                        )
+                      }
+                    />
+                    <span className={`grow ${t.done ? 'done' : ''}`}>
+                      {t.title}
+                    </span>
+                    <span className={t.overdue ? 'late' : ''}>{t.dueLabel}</span>
+                  </label>
+                ))}
+                <form
+                  className="row"
+                  style={{ marginTop: 12 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newTaskTitle.trim()) return;
+                    setTasks((prev) => [
+                      ...prev,
+                      {
+                        id: Date.now(),
+                        who: 0,
+                        title: newTaskTitle.trim(),
+                        dueLabel: 'Tomorrow',
+                        overdue: false,
+                        done: false,
+                      },
+                    ]);
+                    setNewTaskTitle('');
+                  }}
+                >
+                  <input
+                    className="grow"
+                    value={newTaskTitle}
+                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                    placeholder="New task"
+                  />
+                  <button type="submit">Add task</button>
+                </form>
+              </section>
+
+              <section className="box">
+                <h2>Daily report</h2>
+                <form
+                  className="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!dailyReport.trim()) return;
+                    recordLog('Sent daily report');
+                    props.onToast('Report recorded.');
+                  }}
+                >
+                  <input
+                    className="grow"
+                    value={dailyReport}
+                    onChange={(e) => setDailyReport(e.target.value)}
+                    placeholder="What did you finish today?"
+                  />
+                  <button type="submit" className="hot">
+                    Send report
+                  </button>
+                </form>
+              </section>
+            </div>
+          </>
+        )}
+
+        {tab === 'requests' && (
+          <>
+            <div className="ph">
+              <div>
+                <h1>Requests</h1>
+                <p className="sub">
+                  Each request goes to the position above the sender.
+                </p>
+              </div>
+            </div>
+            <div className="box">
+              <h2>Waiting for your approval</h2>
+              {reqs.map((r) => (
+                <div className="line" key={r.id}>
+                  <span className="grow">
+                    {people[r.from]?.name ?? 'Team'}: {r.title}
+                  </span>
+                  {r.status === 'Waiting' ? (
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="hot"
+                        onClick={() => {
+                          setReqs((prev) =>
+                            prev.map((x) =>
+                              x.id === r.id ? { ...x, status: 'Approved' } : x,
+                            ),
+                          );
+                          props.onToast(`Approved: ${r.title}`);
+                        }}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReqs((prev) =>
+                            prev.map((x) =>
+                              x.id === r.id ? { ...x, status: 'Declined' } : x,
+                            ),
+                          );
+                          props.onToast(`Declined: ${r.title}`);
+                        }}
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="chip">{r.status}</span>
+                  )}
                 </div>
               ))}
-              {urgentOpen.length === 0 && (
-                <p className="sub">No urgent needs waiting.</p>
-              )}
+            </div>
+          </>
+        )}
+
+        {tab === 'people' && (
+          <>
+            <div className="ph">
+              <div>
+                <h1>People</h1>
+              </div>
+            </div>
+            <input
+              className="wide"
+              value={peopleQuery}
+              onChange={(e) => setPeopleQuery(e.target.value)}
+              placeholder="Filter by position or status"
+              aria-label="Filter people"
+            />
+            <div className="box scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Position</th>
+                    <th>Reports to</th>
+                    <th>Progress</th>
+                    <th>Status</th>
+                    <th>Today</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPeople.map((p) => {
+                    const m = avgDuty(p);
+                    const isBehind = m < 60;
+                    return (
+                      <tr key={p.id}>
+                        <td>
+                          <span className="av" style={{ display: 'inline-grid', marginRight: 10 }}>
+                            {initials(p.name)}
+                          </span>
+                          {p.name}
+                        </td>
+                        <td>{p.boss === null ? '' : people[p.boss]?.name}</td>
+                        <td>{m}%</td>
+                        <td className={isBehind ? 'late' : ''}>
+                          {isBehind ? 'Behind' : 'On track'}
+                        </td>
+                        <td>{p.checkedIn ? 'Checked in' : 'Not in'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {tab === 'org' && (
+          <>
+            <div className="head">
+              <div>
+                <h1>Your organization, live</h1>
+                <p className="sub">
+                  Duties are {meanProgress}% done on average.
+                </p>
+              </div>
+              <div className="seg">
+                {(
+                  [
+                    ['all', 'Everyone', people.length],
+                    ['behind', 'Behind', people.filter((p) => avgDuty(p) < 60).length],
+                    ['out', 'Not checked in', people.filter((p) => !p.checkedIn).length],
+                  ] as const
+                ).map(([k, label, count]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={orgFilter === k ? 'on' : ''}
+                    onClick={() => setOrgFilter(k)}
+                  >
+                    {label} <em>{count}</em>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="tree">
+              <div className="canvas">
+                <div className="top">
+                  <OrgNodeCard
+                    person={me}
+                    dim={
+                      (orgFilter === 'behind' && avgDuty(me) >= 60) ||
+                      (orgFilter === 'out' && me.checkedIn)
+                    }
+                  />
+                </div>
+                <div className="kids">
+                  {people
+                    .filter((p) => p.boss === 0)
+                    .slice(0, 6)
+                    .map((p) => (
+                      <div className="leg" key={p.id}>
+                        <OrgNodeCard
+                          person={p}
+                          dim={
+                            (orgFilter === 'behind' && avgDuty(p) >= 60) ||
+                            (orgFilter === 'out' && p.checkedIn)
+                          }
+                        />
+                        {people
+                          .filter((child) => child.boss === p.id)
+                          .map((child) => (
+                            <OrgNodeCard
+                              key={child.id}
+                              person={child}
+                              cls="member"
+                              dim={
+                                (orgFilter === 'behind' && avgDuty(child) >= 60) ||
+                                (orgFilter === 'out' && child.checkedIn)
+                              }
+                            />
+                          ))}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === 'projects' && (
+          <>
+            <div className="ph">
+              <div>
+                <h1>Projects</h1>
+              </div>
+            </div>
+            <form
+              className="row"
+              style={{ marginBottom: 18 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newProjectTitle.trim()) return;
+                setProjects((prev) => [
+                  {
+                    id: Date.now(),
+                    title: newProjectTitle.trim(),
+                    who: 0,
+                    stage: 0,
+                    dueDays: 14,
+                    steps: [['Agree scope', false]],
+                  },
+                  ...prev,
+                ]);
+                setNewProjectTitle('');
+              }}
+            >
+              <input
+                className="grow"
+                value={newProjectTitle}
+                onChange={(e) => setNewProjectTitle(e.target.value)}
+                placeholder="Name a new project"
+              />
+              <button type="submit" className="hot">
+                Add project
+              </button>
+            </form>
+            <div className="board">
+              {(['Planned', 'In progress', 'Done'] as const).map((label, s) => {
+                const list = projects.filter((p) => p.stage === s);
+                return (
+                  <section key={label}>
+                    <h2>
+                      {label} <em>{list.length}</em>
+                    </h2>
+                    {list.map((p) => {
+                      const doneCount = p.steps.filter((x) => x[1]).length;
+                      const pct = Math.round((doneCount / p.steps.length) * 100);
+                      return (
+                        <article className="box card" key={p.id}>
+                          <h3>{p.title}</h3>
+                          <small>
+                            {doneCount} of {p.steps.length} steps
+                          </small>
+                          <div className="bar">
+                            <i style={{ width: `${pct}%` }} />
+                          </div>
+                          <div className="row" style={{ marginTop: 10 }}>
+                            <span className="av">
+                              {initials(people[p.who]?.name ?? 'T')}
+                            </span>
+                            {s < 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProjects((prev) =>
+                                    prev.map((x) =>
+                                      x.id === p.id
+                                        ? { ...x, stage: (s + 1) as 0 | 1 | 2 }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                              >
+                                {s ? 'Finish' : 'Start'}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </section>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {tab === 'goals' && (
+          <>
+            <div className="ph">
+              <div>
+                <h1>Goals</h1>
+                <p className="sub">
+                  The red marker shows time used. A bar short of it is behind.
+                </p>
+              </div>
+            </div>
+            <div className="goals">
+              {goals.map((g, idx) => {
+                const pct = Math.round(
+                  (g.kr.reduce((a, k) => a + Math.min(1, k[1] / k[2]), 0) /
+                    g.kr.length) *
+                    100,
+                );
+                const pace = Math.round(((90 - g.left) / 90) * 100);
+                const onPace = pct >= pace - 5;
+                return (
+                  <section
+                    className="box goal"
+                    key={g.t}
+                    style={
+                      {
+                        '--hue': people[g.who]?.hue ?? 22,
+                        '--c': onPace ? 'var(--ok)' : 'var(--hot)',
+                      } as React.CSSProperties
+                    }
+                  >
+                    <header>
+                      <small>
+                        {people[g.who]?.name ?? 'Team'}, {g.left} days left
+                      </small>
+                      <h3>{g.t}</h3>
+                      <div className="score">
+                        <b>{pct}%</b>
+                        <span className={onPace ? '' : 'late'}>
+                          {onPace ? 'On pace' : 'Behind pace'}
+                        </span>
+                      </div>
+                      <div className="pace">
+                        <i style={{ width: `${pct}%` }} />
+                        <u style={{ left: `${pace}%` }} />
+                      </div>
+                    </header>
+                    {g.kr.map(([kLabel, cur, tgt], j) => (
+                      <div className="kr" key={kLabel}>
+                        <span>{kLabel}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGoals((prev) =>
+                              prev.map((item, gi) =>
+                                gi === idx
+                                  ? {
+                                      ...item,
+                                      kr: item.kr.map((k, ki) =>
+                                        ki === j
+                                          ? [k[0], Math.max(0, k[1] - 1), k[2]]
+                                          : k,
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          −
+                        </button>
+                        <em>
+                          {cur} of {tgt}
+                        </em>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGoals((prev) =>
+                              prev.map((item, gi) =>
+                                gi === idx
+                                  ? {
+                                      ...item,
+                                      kr: item.kr.map((k, ki) =>
+                                        ki === j ? [k[0], k[1] + 1, k[2]] : k,
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          +
+                        </button>
+                        <div className="bar">
+                          <i style={{ width: `${Math.min(100, (cur / tgt) * 100)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {tab === 'insights' && (
+          <>
+            <div className="ph">
+              <div>
+                <h1>Insights</h1>
+              </div>
+            </div>
+            <div className="kpis">
+              <div className="box">
+                <small>Duty progress</small>
+                <b>{meanProgress}%</b>
+              </div>
+              <div className="box">
+                <small>Checked in</small>
+                <b>
+                  {people.filter((p) => p.checkedIn).length}/{people.length}
+                </b>
+              </div>
+              <div className="box">
+                <small>Open needs</small>
+                <b>{openNeeds.length}</b>
+              </div>
+              <div className="box">
+                <small>Open requests</small>
+                <b>{waitingReqs.length}</b>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === 'docs' && (
+          <>
+            <div className="ph">
+              <div>
+                <h1>Docs</h1>
+              </div>
+              <button
+                type="button"
+                className="hot"
+                onClick={() => {
+                  setDocs((prev) => [
+                    ...prev,
+                    { t: 'Untitled', b: 'Start writing here.' },
+                  ]);
+                  setActiveDocIdx(docs.length);
+                }}
+              >
+                New doc
+              </button>
+            </div>
+            <div className="split">
+              <div>
+                {docs.map((d, idx) => (
+                  <button
+                    key={`${d.t}-${idx}`}
+                    type="button"
+                    className={activeDocIdx === idx ? 'on' : ''}
+                    onClick={() => setActiveDocIdx(idx)}
+                  >
+                    {d.t}
+                  </button>
+                ))}
+              </div>
+              <article className="box doc">
+                <h2 style={{ marginBottom: 14 }}>
+                  {docs[activeDocIdx]?.t}
+                </h2>
+                <p style={{ whiteSpace: 'pre-wrap' }}>
+                  {docs[activeDocIdx]?.b}
+                </p>
+              </article>
             </div>
           </>
         )}
@@ -772,61 +2361,68 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Needs desk</small>
-                <h1>Coded needs & referrals</h1>
+                <h1>Needs desk</h1>
                 <p className="sub">
-                  PII protection blocks phone numbers, emails, and ID numbers before
-                  saving. Click a row to open its response playbook.
+                  Every need has a code, a priority and a clock. Never a name.
                 </p>
               </div>
             </div>
 
-            <form className="box" onSubmit={createNeed} style={{ marginBottom: 18 }}>
-              <h2>Log a need</h2>
-              <div className="row">
-                <select
-                  value={nKind}
-                  onChange={(e) => setNKind(e.target.value as (typeof NEED_TYPES)[number])}
-                >
-                  {NEED_TYPES.map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </select>
-                <select
-                  value={nPriority}
-                  onChange={(e) =>
-                    setNPriority(e.target.value as (typeof NEED_PRIORITIES)[number])
-                  }
-                >
-                  {NEED_PRIORITIES.map((p) => (
-                    <option key={p}>{p}</option>
-                  ))}
-                </select>
-                <input
-                  value={nArea}
-                  onChange={(e) => setNArea(e.target.value)}
-                  placeholder="Block / area"
-                  maxLength={60}
-                />
-                <input
-                  className="grow"
-                  value={nDetail}
-                  onChange={(e) => setNDetail(e.target.value)}
-                  placeholder="What is needed? (no names or phone numbers)"
-                  maxLength={500}
-                  required
-                />
-                <button className="hot" type="submit">
-                  Save need
-                </button>
-              </div>
+            <form className="box compose" onSubmit={createNeed} style={{ marginBottom: 18 }}>
+              <select
+                value={nKind}
+                onChange={(e) => setNKind(e.target.value as (typeof NEED_TYPES)[number])}
+              >
+                {NEED_TYPES.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              <select
+                value={nPriority}
+                onChange={(e) =>
+                  setNPriority(e.target.value as (typeof NEED_PRIORITIES)[number])
+                }
+              >
+                {NEED_PRIORITIES.map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+              <input
+                value={nArea}
+                onChange={(e) => setNArea(e.target.value)}
+                placeholder="Block / area"
+                maxLength={60}
+              />
+              <input
+                className="grow"
+                value={nDetail}
+                onChange={(e) => setNDetail(e.target.value)}
+                placeholder="What is needed? (no names or phone numbers)"
+                maxLength={500}
+                required
+              />
+              <button className="hot" type="submit">
+                Save need
+              </button>
             </form>
+
+            <div className="seg">
+              {(['Open', 'Overdue', 'High priority', 'Closed'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={caseFilter === k ? 'on' : ''}
+                  onClick={() => setCaseFilter(k)}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
 
             {selectedNeed && (
               <div className="box" style={{ marginBottom: 18 }}>
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <div>
-                    <small className="eyebrow">CASE PLAYBOOK</small>
                     <h2>
                       {selectedNeed.code.slice(0, 12)} · {selectedNeed.kind}
                     </h2>
@@ -834,7 +2430,9 @@ export function TeamWorkspace(props: {
                       {selectedNeed.area} — {selectedNeed.detail}
                     </p>
                   </div>
-                  <button onClick={() => setSelectedNeedId(null)}>Close</button>
+                  <button type="button" onClick={() => setSelectedNeedId(null)}>
+                    Close
+                  </button>
                 </div>
                 <div className="steps">
                   {STAGES.map((label, idx) => (
@@ -868,86 +2466,97 @@ export function TeamWorkspace(props: {
               </div>
             )}
 
-            <div className="box scroll">
+            <div className="box scroll cases">
               <table>
                 <thead>
                   <tr>
-                    <th>Ref</th>
+                    <th>Case</th>
                     <th>Need</th>
                     <th>Priority</th>
                     <th>Stage</th>
                     <th>Consent</th>
-                    <th>Referral</th>
+                    <th>With</th>
+                    <th>Clock</th>
                     <th>Plan</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {needs.map((n) => (
-                    <tr key={n.id}>
-                      <td>{n.code.slice(0, 10)}</td>
-                      <td>
-                        <b>{n.detail}</b>
-                        <br />
-                        <small>
-                          {n.kind} · {n.area}
-                        </small>
-                      </td>
-                      <td>{n.priority}</td>
-                      <td>
-                        <select
-                          aria-label={`Stage for ${n.code}`}
-                          value={n.stage}
-                          onChange={(e) =>
-                            updateNeed(n.id, { stage: Number(e.target.value) })
-                          }
-                        >
-                          {STAGES.map((s, idx) => (
-                            <option key={s} value={idx}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Consent for ${n.code}`}
-                          checked={n.consent}
-                          onChange={(e) =>
-                            updateNeed(n.id, { consent: e.target.checked })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <select
-                          aria-label={`Send ${n.code} to`}
-                          value={n.sent_to}
-                          disabled={!n.consent}
-                          onChange={(e) =>
-                            updateNeed(n.id, {
-                              sent_to: e.target.value,
-                              stage: e.target.value ? Math.max(1, n.stage) : 0,
-                            })
-                          }
-                        >
-                          <option value="">Choose service…</option>
-                          {REFERRAL_TARGETS.filter(Boolean).map((target) => (
-                            <option key={target} value={target}>
-                              {target}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <button onClick={() => setSelectedNeedId(n.id)}>
-                          Playbook
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {needs.length === 0 && (
+                  {filteredNeeds.map((n) => {
+                    const clk = formatClock(n);
+                    return (
+                      <tr key={n.id}>
+                        <td>{n.code.slice(0, 10)}</td>
+                        <td>
+                          <b>{n.detail}</b>
+                          <br />
+                          <small>
+                            {n.kind}, {n.area}
+                          </small>
+                        </td>
+                        <td>{n.priority}</td>
+                        <td>
+                          <select
+                            aria-label={`Stage for ${n.code}`}
+                            value={n.stage}
+                            onChange={(e) =>
+                              updateNeed(n.id, { stage: Number(e.target.value) })
+                            }
+                          >
+                            {STAGES.map((s, idx) => (
+                              <option key={s} value={idx}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Consent for ${n.code}`}
+                            checked={n.consent}
+                            onChange={(e) =>
+                              updateNeed(n.id, { consent: e.target.checked })
+                            }
+                          />
+                        </td>
+                        <td>
+                          <select
+                            aria-label={`Send ${n.code} to`}
+                            value={n.sent_to}
+                            disabled={!n.consent}
+                            onChange={(e) =>
+                              updateNeed(n.id, {
+                                sent_to: e.target.value,
+                                stage: e.target.value ? Math.max(1, n.stage) : 0,
+                              })
+                            }
+                          >
+                            <option value="">Choose service…</option>
+                            {REFERRAL_TARGETS.filter(Boolean).map((target) => (
+                              <option key={target} value={target}>
+                                {target}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <span
+                            className={`chip ${clk.bad ? 'bad' : clk.warn ? 'warn' : ''}`}
+                          >
+                            {clk.text}
+                          </span>
+                        </td>
+                        <td>
+                          <button type="button" onClick={() => setSelectedNeedId(n.id)}>
+                            Playbook
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredNeeds.length === 0 && (
                     <tr>
-                      <td colSpan={7}>No needs recorded yet.</td>
+                      <td colSpan={8}>Nothing in this list.</td>
                     </tr>
                   )}
                 </tbody>
@@ -960,108 +2569,110 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Reporting</small>
                 <h1>Activity log</h1>
-                <p className="sub">Counts only. Exports mask counts &lt;5 automatically.</p>
+                <p className="sub">
+                  Who did what, where, when and for whom. Counts only.
+                </p>
               </div>
               {!props.demoMode && (
                 <div className="row">
                   <a className="hot" href="/api/team/export?type=5w">
-                    Export safe 5W CSV
+                    Export 5W CSV
                   </a>
                   <a href="/api/team/export?type=summary">Export summary CSV</a>
                 </div>
               )}
             </div>
 
-            <form className="box" onSubmit={createActivity} style={{ marginBottom: 18 }}>
-              <div className="row">
-                <select value={aSector} onChange={(e) => setASector(e.target.value)}>
-                  {SECTORS.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-                <input
-                  className="grow"
-                  value={aWhat}
-                  onChange={(e) => setAWhat(e.target.value)}
-                  placeholder="Activity"
-                  required
-                />
-                <input
-                  value={aArea}
-                  onChange={(e) => setAArea(e.target.value)}
-                  placeholder="Block"
-                />
-              </div>
-              <div className="row" style={{ marginTop: 10 }}>
-                <input
-                  type="number"
-                  min={0}
-                  value={aGirls}
-                  onChange={(e) => setAGirls(Number(e.target.value))}
-                  placeholder="Girls"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={aBoys}
-                  onChange={(e) => setABoys(Number(e.target.value))}
-                  placeholder="Boys"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={aWomen}
-                  onChange={(e) => setAWomen(Number(e.target.value))}
-                  placeholder="Women"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={aMen}
-                  onChange={(e) => setAMen(Number(e.target.value))}
-                  placeholder="Men"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={aDisability}
-                  onChange={(e) => setADisability(Number(e.target.value))}
-                  placeholder="Disability"
-                />
-                <button className="hot" type="submit">
-                  Add activity
-                </button>
-              </div>
+            <form className="box compose" onSubmit={createActivity} style={{ marginBottom: 18 }}>
+              <select value={aSector} onChange={(e) => setASector(e.target.value)}>
+                {SECTORS.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+              <input
+                className="grow"
+                value={aWhat}
+                onChange={(e) => setAWhat(e.target.value)}
+                placeholder="Activity"
+                required
+              />
+              <input
+                value={aArea}
+                onChange={(e) => setAArea(e.target.value)}
+                placeholder="Block"
+              />
+              <input
+                type="number"
+                min={0}
+                value={aGirls}
+                onChange={(e) => setAGirls(Number(e.target.value))}
+                placeholder="Girls"
+              />
+              <input
+                type="number"
+                min={0}
+                value={aBoys}
+                onChange={(e) => setABoys(Number(e.target.value))}
+                placeholder="Boys"
+              />
+              <input
+                type="number"
+                min={0}
+                value={aWomen}
+                onChange={(e) => setAWomen(Number(e.target.value))}
+                placeholder="Women"
+              />
+              <input
+                type="number"
+                min={0}
+                value={aMen}
+                onChange={(e) => setAMen(Number(e.target.value))}
+                placeholder="Men"
+              />
+              <input
+                type="number"
+                min={0}
+                value={aDisability}
+                onChange={(e) => setADisability(Number(e.target.value))}
+                placeholder="With disability"
+              />
+              <button className="hot" type="submit">
+                Add activity
+              </button>
             </form>
 
-            <div className="box scroll">
+            <div className="box scroll cases">
               <table>
                 <thead>
                   <tr>
                     <th>Date</th>
-                    <th>Sector</th>
                     <th>Activity</th>
                     <th>Block</th>
-                    <th>Total attendance</th>
+                    <th>Girls</th>
+                    <th>Boys</th>
+                    <th>Women</th>
+                    <th>Men</th>
+                    <th>With disability</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activities.map((a) => (
                     <tr key={a.id}>
                       <td>{a.day}</td>
-                      <td>{a.sector}</td>
-                      <td>{a.what}</td>
+                      <td>
+                        {a.what}
+                        <br />
+                        <small>{a.sector}</small>
+                      </td>
                       <td>{a.area}</td>
-                      <td>{a.girls + a.boys + a.women + a.men}</td>
+                      <td>{a.girls}</td>
+                      <td>{a.boys}</td>
+                      <td>{a.women}</td>
+                      <td>{a.men}</td>
+                      <td>{a.disability}</td>
                     </tr>
                   ))}
-                  {activities.length === 0 && (
-                    <tr>
-                      <td colSpan={5}>No activities logged yet.</td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </div>
@@ -1072,11 +2683,10 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Accountability</small>
-                <h1>Community feedback</h1>
+                <h1>Feedback</h1>
                 <p className="sub">
-                  General feedback only. Safeguarding & PSEA reports are isolated in a
-                  separate restricted table.
+                  Complaints and suggestions, without names. Safeguarding concerns
+                  are isolated to focal persons only.
                 </p>
               </div>
             </div>
@@ -1089,7 +2699,7 @@ export function TeamWorkspace(props: {
                   {f.status === 'answered' ? (
                     <span className="chip ok">Answered</span>
                   ) : (
-                    <button onClick={() => markFeedbackAnswered(f.id)}>
+                    <button type="button" onClick={() => markFeedbackAnswered(f.id)}>
                       Mark answered
                     </button>
                   )}
@@ -1104,11 +2714,9 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Restricted · Safeguarding Focal & Coordinator only</small>
-                <h1>Safeguarding & PSEA register</h1>
+                <h1>Safeguarding &amp; PSEA register</h1>
                 <p className="sub">
-                  Enforced by Postgres RLS and API RBAC. Every read and update is
-                  audit-logged.
+                  Restricted to Safeguarding Focal Person and Coordinator only.
                 </p>
               </div>
             </div>
@@ -1142,59 +2750,107 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Community leadership</small>
                 <h1>Community pulse</h1>
                 <p className="sub">
-                  Log listening sessions, summarize what was heard (never names), and track
-                  the resulting decision.
+                  A listening and decision loop: hear priorities, include voices
+                  that are often missed, show what changed.
                 </p>
               </div>
             </div>
-            <form className="box" onSubmit={createConsultation} style={{ marginBottom: 18 }}>
-              <h2>Record listening session</h2>
-              <div className="row" style={{ marginTop: 10 }}>
-                <input
-                  className="grow"
-                  value={cTopic}
-                  onChange={(e) => setCTopic(e.target.value)}
-                  placeholder="Topic"
-                  required
-                />
-                <select value={cGroup} onChange={(e) => setCGroup(e.target.value)}>
-                  <option>Women and girls</option>
-                  <option>Young people</option>
-                  <option>Older people</option>
-                  <option>People with disabilities</option>
-                  <option>Mixed community group</option>
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  value={cCount}
-                  onChange={(e) => setCCount(Number(e.target.value))}
-                  placeholder="Count"
-                />
+
+            <div className="ex-note">
+              <b>Privacy by design</b>
+              <p>
+                Use coded areas and minimum necessary information. Do not record
+                names, phone numbers, identity numbers, exact shelter
+                coordinates, survivor narratives or sensitive protection case
+                details in this workspace.
+              </p>
+            </div>
+
+            <div className="kpis">
+              <div className="box">
+                <b>{consultations.length}</b>
+                <small>Listening sessions</small>
               </div>
-              <div className="row" style={{ marginTop: 10 }}>
-                <input
-                  className="grow"
-                  value={cSignal}
-                  onChange={(e) => setCSignal(e.target.value)}
-                  placeholder="What was heard (no names)"
-                  required
-                />
-                <input
-                  className="grow"
-                  value={cDecision}
-                  onChange={(e) => setCDecision(e.target.value)}
-                  placeholder="Agreed action"
-                  required
-                />
-                <button className="hot" type="submit">
-                  Save record
-                </button>
+              <div className="box">
+                <b>
+                  {consultations.filter((c) => c.status !== 'Completed').length}
+                </b>
+                <small>Actions still moving</small>
               </div>
-            </form>
+              <div className="box">
+                <b>2</b>
+                <small>Public responses</small>
+              </div>
+            </div>
+
+            <div className="cols" style={{ marginBottom: 18 }}>
+              <form className="box" onSubmit={createConsultation}>
+                <h2>Record a listening session</h2>
+                <div className="row" style={{ marginTop: 10 }}>
+                  <input
+                    className="grow"
+                    value={cTopic}
+                    onChange={(e) => setCTopic(e.target.value)}
+                    placeholder="Topic"
+                    required
+                  />
+                  <select value={cGroup} onChange={(e) => setCGroup(e.target.value)}>
+                    <option>Women and girls</option>
+                    <option>Young people</option>
+                    <option>Older people</option>
+                    <option>People with disabilities</option>
+                    <option>Mixed community group</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    value={cCount}
+                    onChange={(e) => setCCount(Number(e.target.value))}
+                    placeholder="Count"
+                  />
+                </div>
+                <div className="row" style={{ marginTop: 10 }}>
+                  <input
+                    className="grow"
+                    value={cSignal}
+                    onChange={(e) => setCSignal(e.target.value)}
+                    placeholder="What was heard (no names)"
+                    required
+                  />
+                  <input
+                    className="grow"
+                    value={cDecision}
+                    onChange={(e) => setCDecision(e.target.value)}
+                    placeholder="Agreed action"
+                    required
+                  />
+                  <button className="hot" type="submit">
+                    Save listening record
+                  </button>
+                </div>
+              </form>
+
+              <div className="box">
+                <h2>Participation coverage</h2>
+                {[
+                  ['Women and girls', 'Separate, accessible ways to influence programme decisions.'],
+                  ['Young people', 'Age-appropriate feedback and meaningful roles.'],
+                  ['People with disabilities and older people', 'Accessible formats and venues.'],
+                ].map(([t, d]) => (
+                  <div className="line" key={t}>
+                    <span className="grow">
+                      <b>{t}</b>
+                      <br />
+                      <small>{d}</small>
+                    </span>
+                    <span className="chip">Prompt</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="cols">
               {consultations.map((c) => (
                 <div className="box" key={c.id}>
@@ -1206,9 +2862,6 @@ export function TeamWorkspace(props: {
                   </p>
                 </div>
               ))}
-              {consultations.length === 0 && (
-                <p className="sub">No listening sessions saved yet.</p>
-              )}
             </div>
           </>
         )}
@@ -1217,7 +2870,6 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Delivery</small>
                 <h1>Programmes</h1>
               </div>
             </div>
@@ -1272,17 +2924,12 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Standards & partnership</small>
-                <h1>Quality & UN readiness</h1>
-                <p className="sub">
-                  Internal self-assessment against Core Humanitarian Standard (CHS)
-                  commitments and UNHCR community-led readiness checklist.
-                </p>
+                <h1>UN readiness &amp; Quality</h1>
               </div>
             </div>
             <div className="cols">
               <div className="box">
-                <h2>UN readiness checklist</h2>
+                <h2>Prepare these</h2>
                 {UN_CHECKS.map(([title, desc], idx) => (
                   <label className="line" key={title}>
                     <input
@@ -1316,8 +2963,7 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Operations</small>
-                <h1>Resources & stock controls</h1>
+                <h1>Resources</h1>
               </div>
             </div>
             <div className="cols">
@@ -1394,11 +3040,9 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Coordinator only</small>
-                <h1>Governance, RBAC & Audit Log</h1>
+                <h1>Governance, RBAC &amp; Audit Log</h1>
               </div>
             </div>
-
             <div className="box scroll" style={{ marginBottom: 18 }}>
               <h2>Workspace members</h2>
               <table>
@@ -1511,13 +3155,13 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Partnership & community notices</small>
-                <h1>Sharing controls</h1>
+                <h1>Sharing</h1>
+                <p className="sub">You decide what a partner sees.</p>
               </div>
             </div>
             <div className="cols">
               <div className="box">
-                <h2>Partner visibility ({orgSettings.org_code})</h2>
+                <h2>Partner can see ({orgSettings.org_code})</h2>
                 {(
                   [
                     ['share_profile', 'Group profile'],
@@ -1539,13 +3183,13 @@ export function TeamWorkspace(props: {
               </div>
 
               <form className="box" onSubmit={publishNotice}>
-                <h2>Post community notice</h2>
+                <h2>Notice to the community</h2>
                 <div className="row" style={{ marginTop: 12 }}>
                   <input
                     className="grow"
                     value={noticeText}
                     onChange={(e) => setNoticeText(e.target.value)}
-                    placeholder="Short, plain public message"
+                    placeholder="Short, plain message"
                     maxLength={300}
                     required
                   />
@@ -1569,25 +3213,119 @@ export function TeamWorkspace(props: {
           <>
             <div className="ph">
               <div>
-                <small>Device protection</small>
-                <h1>Safety & session controls</h1>
+                <h1>Safety</h1>
+                <p className="sub">
+                  Double-tap Escape at any time to hide this workspace behind a
+                  plain clock and clear in-memory sensitive state.
+                </p>
               </div>
             </div>
             <div className="box">
-              <p className="sub" style={{ marginBottom: 16 }}>
-                Double-tap Escape at any time to hide this workspace behind a neutral
-                clock screen and clear in-memory sensitive state.
-              </p>
-              <div className="row">
-                <button className="hot" onClick={props.onHide}>
+              <h2>Protect this device</h2>
+              <div className="row" style={{ marginTop: 14 }}>
+                <button type="button" className="hot" onClick={props.onHide}>
                   Hide screen now
                 </button>
-                <button onClick={props.onSignOut}>Sign out & clear session</button>
+                <button type="button" onClick={props.onSignOut}>
+                  Sign out &amp; erase session
+                </button>
               </div>
             </div>
           </>
         )}
       </main>
+
+      {searchOpen && (
+        <div
+          className="cmd-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Command palette"
+          onClick={() => setSearchOpen(false)}
+        >
+          <div className="cmd-modal" onClick={(e) => e.stopPropagation()}>
+            <input
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Jump to a page or position"
+              aria-label="Search"
+            />
+            <div className="cmd-list">
+              {searchItems.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setTab(id);
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                  }}
+                >
+                  <span>{TAB_TITLES[id]}</span>
+                  <em>Page</em>
+                </button>
+              ))}
+              {searchItems.length === 0 && (
+                <p className="sub">No match.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function OrgNodeCard({
+  person,
+  cls = '',
+  dim = false,
+}: {
+  person: OrgPerson;
+  cls?: string;
+  dim?: boolean;
+}) {
+  const m = avgDuty(person);
+  const behind = m < 60;
+  return (
+    <article
+      className={`box node ${cls} ${behind ? 'behind' : ''} ${dim ? 'dim' : ''}`}
+      style={
+        {
+          '--c': behind ? 'var(--hot)' : 'var(--ok)',
+          '--hue': person.hue,
+        } as React.CSSProperties
+      }
+    >
+      <header>
+        <span className="av">
+          {initials(person.name)}
+          <i className={person.checkedIn ? 'on' : ''} />
+        </span>
+        <div className="grow">
+          <h2>{person.name}</h2>
+          <small className={behind ? 'late' : ''}>
+            {behind ? 'Behind' : 'On track'}
+          </small>
+        </div>
+        <div className="ring" style={{ '--p': m } as React.CSSProperties}>
+          <b>{m}</b>
+        </div>
+      </header>
+      {person.duties.map(([label, val]) => (
+        <div
+          className="duty"
+          key={label}
+          style={{ '--c': val < 60 ? 'var(--hot)' : 'var(--ok)' } as React.CSSProperties}
+        >
+          <span>{label}</span>
+          <em>{val}%</em>
+          <div className="bar">
+            <i style={{ width: `${val}%` }} />
+          </div>
+        </div>
+      ))}
+    </article>
   );
 }

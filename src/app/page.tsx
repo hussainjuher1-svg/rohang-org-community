@@ -179,11 +179,21 @@ export default function HomePage() {
 
       <button
         type="button"
-        className="theme-btn"
+        className="v9theme"
         onClick={() => setDark((d) => !d)}
-        aria-label="Toggle theme"
+        aria-label="Switch light or dark"
       >
-        {dark ? 'Light' : 'Dark'}
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+          />
+          <path d="M12 3a9 9 0 0 1 0 18z" />
+        </svg>
       </button>
 
       {toast && (
