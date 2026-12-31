@@ -2326,7 +2326,7 @@ body :is(.v6tabs button[aria-selected="true"], .sc-top b, .sc-pop > b) {
   font: 16px/1.6 var(--font-sans), sans-serif;
 }
 
-.v9-shell > main .stage input {
+.v9-shell > main .stage input:not([type="checkbox"]):not([type="range"]) {
   display: block;
   width: min(840px, 100%);
   height: 64px;
@@ -2339,7 +2339,7 @@ body :is(.v6tabs button[aria-selected="true"], .sc-top b, .sc-pop > b) {
   text-align: center;
 }
 
-.v9-shell > main .stage input::placeholder {
+.v9-shell > main .stage input:not([type="checkbox"]):not([type="range"])::placeholder {
   color: #ffffff8c;
 }
 
