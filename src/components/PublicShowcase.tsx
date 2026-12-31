@@ -193,12 +193,14 @@ export function PublicShowcase(props: {
     <div className="x">
       <nav className="x-nav" aria-label="Primary navigation">
         <b>Org Workspace</b>
-        <a href="#how" style={{ '--d': '#e4572e' } as React.CSSProperties}>
-          How it works
-        </a>
-        <a href="#what" style={{ '--d': '#e3a81c' } as React.CSSProperties}>
-          What we do
-        </a>
+        <div className="x-nav-links">
+          <a href="#how" style={{ '--d': '#e4572e' } as React.CSSProperties}>
+            How it works
+          </a>
+          <a href="#what" style={{ '--d': '#e3a81c' } as React.CSSProperties}>
+            What we do
+          </a>
+        </div>
         <div className="x-nav-btns">
           <button type="button" onClick={props.onPartnerSignIn}>
             Partner
@@ -214,14 +216,36 @@ export function PublicShowcase(props: {
 
       <div className="x-w">
         <header className="x-head">
-          <h1>Help that reaches every block.</h1>
-          <p className="sub">
-            A refugee-led team takes requests, refers them safely and follows up.
-            No names needed.
-          </p>
+          <div className="x-head-copy">
+            <p className="x-kicker">Refugee-led · privacy-first</p>
+            <h1>
+              Help that reaches
+              <br />
+              {' '}
+              <span className="x-head-emphasis">every block.</span>
+            </h1>
+          </div>
+          <div className="x-head-aside">
+            <p className="sub">
+              A refugee-led team takes requests, refers them safely, and follows up.
+              No names needed.
+            </p>
+            <div className="x-hero-actions">
+              <button type="button" className="go" onClick={props.onAskHelp}>
+                Ask for help
+              </button>
+            </div>
+          </div>
         </header>
 
-        <section className="x-stage" aria-label="Sample coded requests">
+        <section
+          className="x-stage"
+          aria-label="Product preview: sample coded requests"
+        >
+          <div className="x-stage-label">
+            <span>Product preview</span>
+            <small>Coded requests · sample data</small>
+          </div>
           <div className="x-q">
             {typedDone ? (
               <>
@@ -266,7 +290,14 @@ export function PublicShowcase(props: {
           </p>
         </section>
 
-        <h2 id="how">From a request to an answer</h2>
+        <div className="x-section-head" id="how">
+          <p className="x-kicker">The workflow</p>
+          <h2>From a request to an answer</h2>
+          <p className="x-section-copy">
+            One coded record carries the need, consent, referral and follow-up—without
+            turning a person into a public profile.
+          </p>
+        </div>
         <div className="x-tabs" role="tablist" aria-label="Workflow stages">
           {WORKFLOW_STEPS.map((item, idx) => (
             <button
@@ -356,7 +387,14 @@ export function PublicShowcase(props: {
           </div>
         </div>
 
-        <h2 id="what">Built around trust</h2>
+        <div className="x-section-head" id="what">
+          <p className="x-kicker">Trust by design</p>
+          <h2>Built around trust</h2>
+          <p className="x-section-copy">
+            Clear choices about what is shared, what stays private, and how the
+            community can follow the work.
+          </p>
+        </div>
         <div className="x-bento">
           <section
             className={`w ${sharePreview ? 'share' : ''}`}
@@ -559,7 +597,13 @@ export function PublicShowcase(props: {
           </section>
         </div>
 
-        <h2>Start where the need is</h2>
+        <div className="x-section-head">
+          <p className="x-kicker">Get started</p>
+          <h2>Start where the need is</h2>
+          <p className="x-section-copy">
+            Ask for help, check an existing request, or sign in to the workspace.
+          </p>
+        </div>
         <p className="x-footer-cta">
           <button type="button" className="go" onClick={props.onAskHelp}>
             Ask for help

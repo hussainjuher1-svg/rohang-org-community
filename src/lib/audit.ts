@@ -11,16 +11,21 @@ export async function recordAuditEvent(opts: {
   metadata?: Record<string, unknown>;
   headers?: Headers;
   supabaseAdmin?: SupabaseClient | null;
-}): Promise<void> {
-  const admin = opts.supabaseAdmin ?? createSupabaseAdminClient();
-  if (!admin) return;
+}): Promise<boolean> {
+  // Respect an explicitly injected null client (useful for tests and for callers
+  // that have already determined that no service-role backend is available).
+  const admin =
+    opts.supabaseAdmin !== undefined
+      ? opts.supabaseAdmin
+      : createSupabaseAdminClient();
+  if (!admin) return false;
 
   const ipHash = opts.headers
     ? hashClientNetwork(extractClientIp(opts.headers), 'auth_login').slice(0, 24)
     : '';
 
   try {
-    await admin.schema('private').rpc('write_audit_log', {
+    const { error } = await admin.schema('private').rpc('write_audit_log', {
       p_actor_id: opts.actorId,
       p_actor_role: opts.actorRole,
       p_action: opts.action,
@@ -29,7 +34,14 @@ export async function recordAuditEvent(opts: {
       p_metadata: opts.metadata ?? {},
       p_ip_hash: ipHash,
     });
+    if (error) {
+      // Do not send backend details or user-controlled metadata to the client.
+      console.error('Audit event could not be recorded.', { action: opts.action });
+      return false;
+    }
+    return true;
   } catch {
-    // Audit write failures must not leak internal details to clients.
+    console.error('Audit event could not be recorded.', { action: opts.action });
+    return false;
   }
 }

@@ -9,6 +9,9 @@ import {
   SECTORS,
 } from '@/lib/validation/schemas';
 import type { SignedInUser } from './AuthGate';
+import { WorkspaceSettingsActions } from './AppearanceSettings';
+import { CommunityGuide } from './CommunityGuide';
+import { COMMUNITY_NEEDS } from '@/lib/community-guide';
 
 interface NeedRecord {
   id: number;
@@ -197,7 +200,7 @@ const PLAYBOOK: Record<string, string[]> = {
   'Shelter and fire': [
     'Check the roof, walls and cooking area',
     'Move at-risk people first',
-    'Send to the shelter partner',
+    'Refer to an authorized shelter service',
   ],
   Food: [
     'Check the household has food today',
@@ -506,6 +509,91 @@ const SAMPLE_CONSULTATIONS: ConsultationRecord[] = [
   },
 ];
 
+const CONSULTATION_METHODS = [
+  'Small-group dialogue',
+  'Separate women or youth dialogues',
+  'Interpreter-assisted dialogue',
+  'Accessible community visit',
+  'Anonymous suggestion channel',
+] as const;
+
+const CONSULTATION_GROUPS = [
+  'Women and girls',
+  'Young people',
+  'Older people',
+  'People with disabilities',
+  'Mixed community group',
+  'Host-community group',
+] as const;
+
+const CONSULTATION_STATUSES = [
+  'Planned',
+  'In review',
+  'Action underway',
+  'Completed',
+] as const;
+
+const NEED_AREA_CODES = [
+  'Area not given',
+  'Block A',
+  'Block B',
+  'Block C',
+  'Block D',
+  'Cox’s Bazar camps',
+  'Bhasan Char',
+  'Host community',
+  'Other coded area',
+] as const;
+
+const NEED_DETAIL_OPTIONS: Record<
+  (typeof NEED_TYPES)[number],
+  readonly string[]
+> = {
+  Health: [
+    'General health access',
+    'Maternal or newborn care',
+    'Mental-health support',
+    'Clinic referral',
+  ],
+  Protection: [
+    'General protection concern',
+    'Safety referral',
+    'Documentation assistance',
+  ],
+  'Shelter and fire': [
+    'Shelter repair',
+    'Fire preparedness',
+    'Flood or landslide preparedness',
+  ],
+  Food: ['Food assistance', 'Nutrition support'],
+  Education: [
+    'Learning access',
+    'Language or format support',
+    'Youth skills',
+  ],
+  Documents: [
+    'Civil documentation',
+    'Legal information',
+    'Other documentation need',
+  ],
+};
+
+const CONSULTATION_SIGNALS = [
+  'Access or availability barrier',
+  'Language or communication barrier',
+  'Safety or referral concern',
+  'Service or information gap',
+  'Community participation concern',
+] as const;
+
+const CONSULTATION_DECISIONS = [
+  'Assign a follow-up',
+  'Provide accessible information',
+  'Review an authorized referral',
+  'Schedule community validation',
+  'Keep under review',
+] as const;
+
 const NAV_ICONS: Record<string, string[]> = {
   brief: ['M4 11l8-7 8 7v9H4z', 'M10 20v-6h4v6'],
   field: [
@@ -535,6 +623,27 @@ const NAV_ICONS: Record<string, string[]> = {
   note: ['M5 4h14v17H5z', 'M9 2h6v4H9zM9 11h6M9 15h4'],
   find: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M16 16l5 5'],
   community: ['M3 12h4l3-7 4 14 3-7h4'],
+  guide: ['M4 5h16v14H4z', 'M8 9h8M8 13h8M8 17h5'],
+  work: ['M4 7h16v13H4z', 'M9 7V4h6v3M4 12h16'],
+  partners: [
+    'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20a6 6 0 0 1 12 0',
+    'M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6',
+  ],
+  collapse: ['M4 5h16v14H4z', 'M10 5v14', 'M15 9l-3 3 3 3'],
+  expand: ['M4 5h16v14H4z', 'M10 5v14', 'M12 9l3 3-3 3'],
+  hide: [
+    'M3 3l18 18',
+    'M10.6 10.6a2 2 0 0 0 2.8 2.8',
+    'M9.9 5.2A10.5 10.5 0 0 1 12 5c5 0 9 7 9 7a17 17 0 0 1-3.1 4.1M6.1 6.1C3.7 7.8 3 12 3 12s4 7 9 7a10 10 0 0 0 4.1-.9',
+  ],
+  signout: ['M10 4H4v16h6', 'M14 8l4 4-4 4', 'M18 12H8'],
+};
+
+const NAV_GROUP_ICONS: Record<string, string> = {
+  Needs: 'needs',
+  Work: 'work',
+  People: 'people',
+  'Partners and knowledge': 'partners',
 };
 
 function NavIcon({ k }: { k: string }) {
@@ -595,6 +704,12 @@ function dueHoursLeft(n: NeedRecord): number {
   return Math.round((dueMs - Date.now()) / 36e5);
 }
 
+function formatParticipantCount(count: number): string {
+  if (count === 0) return 'Undisclosed';
+  if (count > 0 && count < 5) return '<5';
+  return String(count);
+}
+
 function formatClock(n: NeedRecord): { text: string; bad: boolean; warn: boolean } {
   if (n.stage === 4) return { text: 'Closed', bad: false, warn: false };
   const h = dueHoursLeft(n);
@@ -626,7 +741,8 @@ type Tab =
   | 'docs'
   | 'note'
   | 'find'
-  | 'community';
+  | 'community'
+  | 'guide';
 
 const TAB_TITLES: Record<Tab, string> = {
   brief: 'Home',
@@ -652,6 +768,7 @@ const TAB_TITLES: Record<Tab, string> = {
   note: 'Field brief',
   find: 'Find',
   community: 'Community pulse',
+  guide: 'Community guide',
 };
 
 export function TeamWorkspace(props: {
@@ -663,7 +780,8 @@ export function TeamWorkspace(props: {
 }) {
   const [tab, setTab] = useState<Tab>('brief');
   const [homeSubTab, setHomeSubTab] = useState<'Today' | 'Progress' | 'Organisation'>('Today');
-  const [openGroup, setOpenGroup] = useState<string>('Needs');
+  const [openGroup, setOpenGroup] = useState<string>('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -752,9 +870,11 @@ export function TeamWorkspace(props: {
 
   // Form states for backend CRUD
   const [nKind, setNKind] = useState<(typeof NEED_TYPES)[number]>('Health');
-  const [nArea, setNArea] = useState('');
-  const [nDetail, setNDetail] = useState('');
+  const [nArea, setNArea] = useState<(typeof NEED_AREA_CODES)[number]>('Area not given');
+  const [nDetail, setNDetail] = useState('General health access');
   const [nPriority, setNPriority] = useState<(typeof NEED_PRIORITIES)[number]>('Medium');
+  const [nConsent, setNConsent] = useState(false);
+  const [needQuery, setNeedQuery] = useState('');
   const [caseFilter, setCaseFilter] = useState<'Open' | 'Overdue' | 'High priority' | 'Closed'>('Open');
 
   const [aSector, setASector] = useState<string>(SECTORS[0]);
@@ -767,11 +887,22 @@ export function TeamWorkspace(props: {
   const [aDisability, setADisability] = useState(0);
 
   const [noticeText, setNoticeText] = useState('');
-  const [cTopic, setCTopic] = useState('');
-  const [cGroup, setCGroup] = useState('Women and girls');
+  const [cTopic, setCTopic] = useState(
+    COMMUNITY_NEEDS[0]?.title ?? 'Community participation',
+  );
+  const [cMethod, setCMethod] = useState<(typeof CONSULTATION_METHODS)[number]>(
+    CONSULTATION_METHODS[0],
+  );
+  const [cGroup, setCGroup] = useState<(typeof CONSULTATION_GROUPS)[number]>(
+    CONSULTATION_GROUPS[0],
+  );
   const [cCount, setCCount] = useState(12);
-  const [cSignal, setCSignal] = useState('');
-  const [cDecision, setCDecision] = useState('');
+  const [cSignal, setCSignal] = useState<(typeof CONSULTATION_SIGNALS)[number]>(
+    CONSULTATION_SIGNALS[0],
+  );
+  const [cDecision, setCDecision] = useState<(typeof CONSULTATION_DECISIONS)[number]>(
+    CONSULTATION_DECISIONS[0],
+  );
 
   const [pName, setPName] = useState('');
   const [pSector, setPSector] = useState<string>(SECTORS[3]);
@@ -839,6 +970,16 @@ export function TeamWorkspace(props: {
   }, [props.demoMode, props.user?.id]);
 
   useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 860px)');
+    const resetCollapsedSidebar = () => {
+      if (mobile.matches) setSidebarCollapsed(false);
+    };
+    resetCollapsedSidebar();
+    mobile.addEventListener('change', resetCollapsedSidebar);
+    return () => mobile.removeEventListener('change', resetCollapsedSidebar);
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -857,6 +998,15 @@ export function TeamWorkspace(props: {
   const selectTab = (next: Tab) => {
     setTab(next);
     setMobileNavOpen(false);
+  };
+
+  const toggleNavGroup = (name: string) => {
+    if (sidebarCollapsed) {
+      setSidebarCollapsed(false);
+      setOpenGroup(name);
+      return;
+    }
+    setOpenGroup((current) => (current === name ? '' : name));
   };
 
   function guardDemoWrite(): boolean {
@@ -878,13 +1028,14 @@ export function TeamWorkspace(props: {
         area: nArea.trim() || 'Area not given',
         detail: nDetail.trim(),
         priority: nPriority,
-        consent: false,
+        consent: nConsent,
       }),
     });
     const data = await res.json();
     if (!res.ok) return props.onToast(data.error || 'Unable to log need.');
-    setNArea('');
-    setNDetail('');
+    setNArea('Area not given');
+    setNDetail(NEED_DETAIL_OPTIONS[nKind][0] ?? '');
+    setNConsent(false);
     recordLog(`Need logged (${nKind})`);
     props.onToast('Need logged.');
     refreshAll();
@@ -983,6 +1134,10 @@ export function TeamWorkspace(props: {
   async function createConsultation(e: React.FormEvent) {
     e.preventDefault();
     if (guardDemoWrite()) return;
+    if (consultationCountInvalid) {
+      props.onToast('Use 0 for an undisclosed count or at least 5 participants.');
+      return;
+    }
     const res = await fetch('/api/team/operations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -990,7 +1145,7 @@ export function TeamWorkspace(props: {
         kind: 'consultation',
         data: {
           topic: cTopic.trim(),
-          method: 'Small-group dialogue',
+          method: cMethod,
           participant_group: cGroup,
           participant_count: cCount,
           signal: cSignal.trim(),
@@ -1000,10 +1155,31 @@ export function TeamWorkspace(props: {
     });
     const data = await res.json();
     if (!res.ok) return props.onToast(data.error || 'Unable to save listening record.');
-    setCTopic('');
-    setCSignal('');
-    setCDecision('');
+    setCTopic(COMMUNITY_NEEDS[0]?.title ?? 'Community participation');
+    setCSignal(CONSULTATION_SIGNALS[0]);
+    setCDecision(CONSULTATION_DECISIONS[0]);
     props.onToast('Listening record saved.');
+    refreshAll();
+  }
+
+  async function updateConsultationStatus(id: number, status: string) {
+    if (guardDemoWrite()) return;
+    if (!CONSULTATION_STATUSES.includes(status as (typeof CONSULTATION_STATUSES)[number])) {
+      props.onToast('Choose a valid follow-up status.');
+      return;
+    }
+    const res = await fetch('/api/team/operations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'consultation_status',
+        data: { id, status },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return props.onToast(data.error || 'Unable to update follow-up.');
+    recordLog(`Listening follow-up updated (${status})`);
+    props.onToast('Follow-up status updated.');
     refreshAll();
   }
 
@@ -1163,6 +1339,7 @@ export function TeamWorkspace(props: {
     {
       name: 'Partners and knowledge',
       items: [
+        { id: 'guide', label: 'Community guide' },
         { id: 'quality', label: 'UN readiness' },
         { id: 'programmes', label: 'Programmes' },
         { id: 'resources', label: 'Resources' },
@@ -1197,11 +1374,20 @@ export function TeamWorkspace(props: {
   );
 
   const filteredNeeds = needs.filter((n) => {
+    if (
+      needQuery.trim() &&
+      !`${n.code} ${n.kind} ${n.area} ${n.detail}`
+        .toLowerCase()
+        .includes(needQuery.trim().toLowerCase())
+    ) {
+      return false;
+    }
     if (caseFilter === 'Open') return n.stage < 4;
     if (caseFilter === 'Overdue') return n.stage < 4 && dueHoursLeft(n) < 0;
     if (caseFilter === 'High priority') return n.stage < 4 && n.priority === 'High';
     return n.stage === 4;
   });
+  const consultationCountInvalid = cCount > 0 && cCount < 5;
 
   const findHits = openNeeds.filter(
     (n) =>
@@ -1213,8 +1399,9 @@ export function TeamWorkspace(props: {
   );
 
   return (
-    <div className="shell v9-shell">
+    <div className={`shell v9-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <nav
+        id="workspace-navigation"
         aria-label="Workspace navigation"
         className={mobileNavOpen ? 'nav-open' : ''}
       >
@@ -1222,7 +1409,7 @@ export function TeamWorkspace(props: {
           <span className="av">
             <BrandMark />
           </span>
-          <span>Workspace</span>
+          <span className="brand-name">Workspace</span>
           <button
             type="button"
             className="mob-toggle"
@@ -1232,100 +1419,112 @@ export function TeamWorkspace(props: {
           >
             {mobileNavOpen ? 'Close' : 'Menu'}
           </button>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="workspace-navigation"
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+          >
+            <NavIcon k={sidebarCollapsed ? 'expand' : 'collapse'} />
+          </button>
         </div>
 
         <div className="v9-nav-items">
-          <button
-            type="button"
-            className={tab === 'brief' ? 'on' : ''}
-            onClick={() => selectTab('brief')}
-          >
-            <NavIcon k="brief" />
-            <span>Home</span>
-          </button>
+          <div className="v9-nav-primary">
+            <button
+              type="button"
+              className={tab === 'brief' ? 'on' : ''}
+              aria-label="Home"
+              title={sidebarCollapsed ? 'Home' : undefined}
+              onClick={() => selectTab('brief')}
+            >
+              <NavIcon k="brief" />
+              <span>Home</span>
+            </button>
 
-          {navGroups.map((grp) => {
-            const isOpen = openGroup === grp.name;
-            return (
-              <div className={`grp ${isOpen ? 'open' : ''}`} key={grp.name}>
-                <div
-                  className="grp-h"
-                  role="button"
-                  tabIndex={0}
-                  aria-expanded={isOpen}
-                  onClick={() => setOpenGroup(isOpen ? '' : grp.name)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setOpenGroup(isOpen ? '' : grp.name);
-                    }
-                  }}
-                >
-                  {grp.name}
-                </div>
-                <div className="grp-b">
-                  <div>
-                    {grp.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={tab === item.id ? 'on' : ''}
-                        onClick={() => selectTab(item.id)}
-                      >
-                        <NavIcon k={item.id} />
-                        <span>{item.label}</span>
-                        {item.badge !== undefined && <em>{item.badge}</em>}
-                      </button>
-                    ))}
+            {navGroups.map((grp) => {
+              const isOpen = openGroup === grp.name;
+              return (
+                <div className={`grp ${isOpen ? 'open' : ''}`} key={grp.name}>
+                  <div
+                    className="grp-h"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={!sidebarCollapsed && isOpen}
+                    aria-label={grp.name}
+                    title={sidebarCollapsed ? grp.name : undefined}
+                    onClick={() => toggleNavGroup(grp.name)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleNavGroup(grp.name);
+                      }
+                    }}
+                  >
+                    <NavIcon k={NAV_GROUP_ICONS[grp.name] ?? 'brief'} />
+                    <span>{grp.name}</span>
+                  </div>
+                  <div className="grp-b">
+                    <div>
+                      {grp.items.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={tab === item.id ? 'on' : ''}
+                          aria-label={item.label}
+                          onClick={() => selectTab(item.id)}
+                        >
+                          <NavIcon k={item.id} />
+                          <span>{item.label}</span>
+                          {item.badge !== undefined && <em>{item.badge}</em>}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
 
-          {standaloneItems.map((item) => (
+            {standaloneItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={tab === item.id ? 'on' : ''}
+                aria-label={item.label}
+                title={sidebarCollapsed ? item.label : undefined}
+                onClick={() => selectTab(item.id)}
+              >
+                <NavIcon k={item.id} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+
             <button
-              key={item.id}
               type="button"
-              className={tab === item.id ? 'on' : ''}
-              onClick={() => selectTab(item.id)}
+              aria-label="Search"
+              title={sidebarCollapsed ? 'Search' : undefined}
+              onClick={() => {
+                setMobileNavOpen(false);
+                setSearchOpen(true);
+              }}
             >
-              <NavIcon k={item.id} />
-              <span>{item.label}</span>
+              <NavIcon k="find" />
+              <span>Search</span>
+              <kbd>⌘K</kbd>
             </button>
-          ))}
 
-          <button
-            type="button"
-            onClick={() => {
-              setMobileNavOpen(false);
-              setSearchOpen(true);
-            }}
-          >
-            <NavIcon k="find" />
-            <span>Search</span>
-            <kbd>⌘K</kbd>
-          </button>
-          <button
-            type="button"
-            className="end"
-            onClick={() => {
-              setMobileNavOpen(false);
-              props.onHide();
-            }}
-          >
-            Hide screen
-          </button>
-          <button type="button" onClick={props.onSignOut}>
-            Sign out
-          </button>
+            <WorkspaceSettingsActions variant="nav" collapsed={sidebarCollapsed} />
+          </div>
         </div>
       </nav>
 
       <main>
         <header className="appbar">
           <span>
-            Organization / <b>{TAB_TITLES[tab]}</b>
+            Organisation / <b>{TAB_TITLES[tab]}</b>
           </span>
           <button
             type="button"
@@ -1345,8 +1544,8 @@ export function TeamWorkspace(props: {
 
         {props.demoMode && (
           <div className="banner">
-            Read-only sample preview mode. Sign in with a Supabase team account
-            to save changes or inspect restricted registers.
+            Read-only sample preview. Sign in with a Supabase team account to
+            save changes or inspect restricted registers.
           </div>
         )}
 
@@ -2058,7 +2257,7 @@ export function TeamWorkspace(props: {
           <>
             <div className="head">
               <div>
-                <h1>Your organization, live</h1>
+                <h1>Your organisation, live</h1>
                 <p className="sub">
                   Duties are {meanProgress}% done on average.
                 </p>
@@ -2404,18 +2603,37 @@ export function TeamWorkspace(props: {
                   Every need has a code, a priority and a clock. Never a name.
                 </p>
               </div>
+              <button type="button" onClick={() => setTab('guide')}>
+                Open Community guide
+              </button>
+            </div>
+
+            <div className="ex-note">
+              <b>Safe intake, not case notes</b>
+              <p>
+                Use a broad coded area and the minimum necessary description. Never
+                enter names, contact details, identity numbers or exact shelter
+                coordinates. Immediate danger or a safeguarding concern must go to
+                authorized local emergency or safeguarding channels—not this form.
+              </p>
             </div>
 
             <form className="box compose" onSubmit={createNeed} style={{ marginBottom: 18 }}>
               <select
+                aria-label="Need category"
                 value={nKind}
-                onChange={(e) => setNKind(e.target.value as (typeof NEED_TYPES)[number])}
+                onChange={(e) => {
+                  const kind = e.target.value as (typeof NEED_TYPES)[number];
+                  setNKind(kind);
+                  setNDetail(NEED_DETAIL_OPTIONS[kind][0] ?? '');
+                }}
               >
                 {NEED_TYPES.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
               <select
+                aria-label="Need priority"
                 value={nPriority}
                 onChange={(e) =>
                   setNPriority(e.target.value as (typeof NEED_PRIORITIES)[number])
@@ -2425,24 +2643,55 @@ export function TeamWorkspace(props: {
                   <option key={p}>{p}</option>
                 ))}
               </select>
-              <input
+              <select
                 value={nArea}
-                onChange={(e) => setNArea(e.target.value)}
-                placeholder="Block / area"
-                maxLength={60}
-              />
-              <input
+                onChange={(e) =>
+                  setNArea(e.target.value as (typeof NEED_AREA_CODES)[number])
+                }
+                aria-label="Broad coded area"
+              >
+                {NEED_AREA_CODES.map((area) => (
+                  <option key={area}>{area}</option>
+                ))}
+              </select>
+              <select
                 className="grow"
                 value={nDetail}
                 onChange={(e) => setNDetail(e.target.value)}
-                placeholder="What is needed? (no names or phone numbers)"
-                maxLength={500}
+                aria-label="Coded need description"
                 required
-              />
+              >
+                {(NEED_DETAIL_OPTIONS[nKind] ?? []).map((detail) => (
+                  <option key={detail}>{detail}</option>
+                ))}
+              </select>
+              <label className="need-consent">
+                <input
+                  type="checkbox"
+                  checked={nConsent}
+                  onChange={(e) => setNConsent(e.target.checked)}
+                />
+                <span>
+                  Permission to share only this coded need for an authorized referral.
+                </span>
+              </label>
               <button className="hot" type="submit">
                 Save need
               </button>
             </form>
+            <p className="sub need-form-note">
+              Leave consent unchecked until permission is clear. Referral remains
+              disabled until consent is recorded.
+            </p>
+
+            <input
+              className="wide need-search"
+              type="search"
+              value={needQuery}
+              onChange={(e) => setNeedQuery(e.target.value)}
+              placeholder="Search coded needs"
+              aria-label="Search coded needs"
+            />
 
             <div className="seg">
               {(['Open', 'Overdue', 'High priority', 'Closed'] as const).map((k) => (
@@ -2466,6 +2715,11 @@ export function TeamWorkspace(props: {
                     </h2>
                     <p className="sub">
                       {selectedNeed.area} — {selectedNeed.detail}
+                    </p>
+                    <p className="need-referral-note">
+                      {selectedNeed.consent
+                        ? 'Coded referral consent recorded. Verify the receiving service and share the minimum necessary information.'
+                        : 'No referral sharing yet. Confirm permission before choosing a receiving service.'}
                     </p>
                   </div>
                   <button type="button" onClick={() => setSelectedNeedId(null)}>
@@ -2784,16 +3038,26 @@ export function TeamWorkspace(props: {
           </>
         )}
 
+        {tab === 'guide' && (
+          <CommunityGuide
+            onNavigate={(destination) => setTab(destination)}
+          />
+        )}
+
         {tab === 'community' && (
           <>
             <div className="ph">
               <div>
+                <p className="eyebrow">Listening & accountability</p>
                 <h1>Community pulse</h1>
                 <p className="sub">
                   A listening and decision loop: hear priorities, include voices
                   that are often missed, show what changed.
                 </p>
               </div>
+              <button type="button" onClick={() => setTab('guide')}>
+                Open Community guide
+              </button>
             </div>
 
             <div className="ex-note">
@@ -2818,8 +3082,8 @@ export function TeamWorkspace(props: {
                 <small>Actions still moving</small>
               </div>
               <div className="box">
-                <b>2</b>
-                <small>Public responses</small>
+                <b>{consultations.filter((c) => c.status === 'Completed').length}</b>
+                <small>Follow-ups completed</small>
               </div>
             </div>
 
@@ -2827,47 +3091,93 @@ export function TeamWorkspace(props: {
               <form className="box" onSubmit={createConsultation}>
                 <h2>Record a listening session</h2>
                 <div className="row" style={{ marginTop: 10 }}>
-                  <input
+                  <select
                     className="grow"
+                    aria-label="Consultation topic"
                     value={cTopic}
                     onChange={(e) => setCTopic(e.target.value)}
-                    placeholder="Topic"
                     required
-                  />
-                  <select value={cGroup} onChange={(e) => setCGroup(e.target.value)}>
-                    <option>Women and girls</option>
-                    <option>Young people</option>
-                    <option>Older people</option>
-                    <option>People with disabilities</option>
-                    <option>Mixed community group</option>
+                  >
+                    {COMMUNITY_NEEDS.map((need) => (
+                      <option key={need.id}>{need.title}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Consultation method"
+                    value={cMethod}
+                    onChange={(e) =>
+                      setCMethod(e.target.value as (typeof CONSULTATION_METHODS)[number])
+                    }
+                  >
+                    {CONSULTATION_METHODS.map((method) => (
+                      <option key={method}>{method}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Participant group"
+                    value={cGroup}
+                    onChange={(e) =>
+                      setCGroup(e.target.value as (typeof CONSULTATION_GROUPS)[number])
+                    }
+                  >
+                    {CONSULTATION_GROUPS.map((group) => (
+                      <option key={group}>{group}</option>
+                    ))}
                   </select>
                   <input
                     type="number"
                     min={0}
                     value={cCount}
                     onChange={(e) => setCCount(Number(e.target.value))}
-                    placeholder="Count"
+                    placeholder="0 = undisclosed"
+                    aria-label="Participant count; use 0 if undisclosed"
                   />
                 </div>
                 <div className="row" style={{ marginTop: 10 }}>
-                  <input
+                  <select
                     className="grow"
+                    aria-label="Coded signal heard"
                     value={cSignal}
-                    onChange={(e) => setCSignal(e.target.value)}
-                    placeholder="What was heard (no names)"
+                    onChange={(e) =>
+                      setCSignal(e.target.value as (typeof CONSULTATION_SIGNALS)[number])
+                    }
                     required
-                  />
-                  <input
+                  >
+                    {CONSULTATION_SIGNALS.map((signal) => (
+                      <option key={signal}>{signal}</option>
+                    ))}
+                  </select>
+                  <select
                     className="grow"
+                    aria-label="Coded agreed action"
                     value={cDecision}
-                    onChange={(e) => setCDecision(e.target.value)}
-                    placeholder="Agreed action"
+                    onChange={(e) =>
+                      setCDecision(e.target.value as (typeof CONSULTATION_DECISIONS)[number])
+                    }
                     required
-                  />
-                  <button className="hot" type="submit">
+                  >
+                    {CONSULTATION_DECISIONS.map((decision) => (
+                      <option key={decision}>{decision}</option>
+                    ))}
+                  </select>
+                  <button
+                    className="hot"
+                    type="submit"
+                    disabled={consultationCountInvalid}
+                  >
                     Save listening record
                   </button>
                 </div>
+                {consultationCountInvalid && (
+                  <p className="small-cell-warning" role="alert">
+                    Groups of 1–4 must be suppressed. Use 0 for an undisclosed count
+                    or record at least 5 participants.
+                  </p>
+                )}
+                <p className="sub consultation-privacy-note">
+                  Counts are aggregate only. Do not use this form for names, contact
+                  details, exact locations or survivor narratives.
+                </p>
               </form>
 
               <div className="box">
@@ -2876,6 +3186,8 @@ export function TeamWorkspace(props: {
                   ['Women and girls', 'Separate, accessible ways to influence programme decisions.'],
                   ['Young people', 'Age-appropriate feedback and meaningful roles.'],
                   ['People with disabilities and older people', 'Accessible formats and venues.'],
+                  ['Rohingya and host-community voices', 'Include both perspectives in decisions and benefits.'],
+                  ['Language and communication', 'Ask preferred language, interpreter and format needs; do not assume one language fits all.'],
                 ].map(([t, d]) => (
                   <div className="line" key={t}>
                     <span className="grow">
@@ -2891,15 +3203,46 @@ export function TeamWorkspace(props: {
 
             <div className="cols">
               {consultations.map((c) => (
-                <div className="box" key={c.id}>
-                  <span className="chip">{c.status}</span>
-                  <h2 style={{ marginTop: 8 }}>{c.topic}</h2>
-                  <p className="sub">{c.signal}</p>
-                  <p style={{ marginTop: 8 }}>
-                    <b>Decision:</b> {c.decision}
+                <article className="box consultation-card" key={c.id}>
+                  <div className="row consultation-card-top">
+                    <span className="chip">{c.status}</span>
+                    <small>{c.session_date} · {c.method}</small>
+                  </div>
+                  <h2>{c.topic}</h2>
+                  <dl className="consultation-meta">
+                    <div>
+                      <dt>Group</dt>
+                      <dd>{c.participant_group}</dd>
+                    </div>
+                    <div>
+                      <dt>Participants</dt>
+                      <dd>{formatParticipantCount(c.participant_count)}</dd>
+                    </div>
+                  </dl>
+                  <p className="consultation-signal">
+                    <b>You said:</b> {c.signal}
                   </p>
-                </div>
+                  <p className="consultation-decision">
+                    <b>We will do / did:</b> {c.decision}
+                  </p>
+                  <label className="consultation-status">
+                    <span>Follow-up status</span>
+                    <select
+                      aria-label={`Follow-up status for ${c.topic}`}
+                      value={c.status}
+                      disabled={props.demoMode}
+                      onChange={(e) => updateConsultationStatus(c.id, e.target.value)}
+                    >
+                      {CONSULTATION_STATUSES.map((status) => (
+                        <option key={status}>{status}</option>
+                      ))}
+                    </select>
+                  </label>
+                </article>
               ))}
+              {consultations.length === 0 && (
+                <p className="sub">No listening records yet. Start with a broad topic.</p>
+              )}
             </div>
           </>
         )}

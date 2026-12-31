@@ -38,7 +38,12 @@ export async function proxy(request: NextRequest) {
         },
       },
     });
-    await supabase.auth.getUser();
+    try {
+      await supabase.auth.getUser();
+    } catch {
+      // Public pages must remain available during an auth-backend outage. Every
+      // protected route still calls getUser() itself and rejects on error.
+    }
   }
 
   applySecurityHeaders(response.headers, {

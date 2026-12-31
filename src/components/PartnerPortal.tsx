@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import type { SanitizedPartnerSummary } from '@/lib/security/k-anonymity';
+import { WorkspaceSettingsActions } from './AppearanceSettings';
+import { PartnerDirectory } from './PartnerDirectory';
 
 export function PartnerPortal(props: {
   onBack: () => void;
@@ -48,6 +50,7 @@ export function PartnerPortal(props: {
         <button type="button" onClick={props.onBack}>
           Back
         </button>
+        <WorkspaceSettingsActions variant="header" />
         <button type="button" onClick={props.onSignOut}>
           Sign out
         </button>
@@ -65,6 +68,20 @@ export function PartnerPortal(props: {
       </div>
 
       {error && <div className="banner">{error}</div>}
+
+      <section className="partner-directory-section" aria-labelledby="partner-directory-title">
+        <div className="ph">
+          <div>
+            <p className="eyebrow">Research & responsible outreach</p>
+            <h2 id="partner-directory-title">Prospective partner directory</h2>
+            <p className="sub">
+              Official starting points for future conversations only. No affiliation
+              or partnership is asserted, and no outreach is sent automatically.
+            </p>
+          </div>
+        </div>
+        <PartnerDirectory />
+      </section>
 
       {summary && (
         <>

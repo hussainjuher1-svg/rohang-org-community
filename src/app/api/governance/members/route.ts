@@ -4,6 +4,7 @@ import { requireRole } from '@/lib/auth/rbac';
 import { verifySameOrigin } from '@/lib/security/csrf';
 import { jsonSecure } from '@/lib/security/headers';
 import { parseSafeJsonBody } from '@/lib/security/sanitize';
+import { createSupabaseAdminClient } from '@/lib/supabase/server';
 import { updateMemberRoleSchema } from '@/lib/validation/schemas';
 
 export async function handleGetMembers(deps?: {
@@ -28,7 +29,10 @@ export async function handleGetMembers(deps?: {
 
 export async function handlePatchMember(
   req: Request,
-  deps?: { supabaseClient?: SupabaseClient | null },
+  deps?: {
+    supabaseClient?: SupabaseClient | null;
+    supabaseAdmin?: SupabaseClient | null;
+  },
 ) {
   if (!verifySameOrigin(req)) {
     return jsonSecure({ error: 'Cross-origin request blocked.' }, { status: 403 });
@@ -62,7 +66,19 @@ export async function handlePatchMember(
     );
   }
 
-  const { data, error } = await auth.ctx.supabase
+  // Direct authenticated table updates are revoked by the forward migration.
+  // Use the service-role client only after the coordinator and self-lockout checks above.
+  const admin =
+    deps && 'supabaseAdmin' in deps
+      ? deps.supabaseAdmin
+      : createSupabaseAdminClient();
+  if (!admin) {
+    return jsonSecure(
+      { error: 'Member update backend is not configured.' },
+      { status: 503 },
+    );
+  }
+  const { data, error } = await admin
     .from('members')
     .update({
       role: validated.data.role,
@@ -91,6 +107,7 @@ export async function handlePatchMember(
     resourceId: validated.data.user_id,
     metadata: { role: validated.data.role, active: validated.data.active },
     headers: req.headers,
+    supabaseAdmin: admin,
   });
 
   return jsonSecure({ member: data });

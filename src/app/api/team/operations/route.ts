@@ -4,10 +4,12 @@ import { FINANCE_ROLES, requireRole, STAFF_ROLES } from '@/lib/auth/rbac';
 import { verifySameOrigin } from '@/lib/security/csrf';
 import { jsonSecure } from '@/lib/security/headers';
 import { parseSafeJsonBody } from '@/lib/security/sanitize';
+import { createSupabaseAdminClient } from '@/lib/supabase/server';
 import {
   createConsultationSchema,
   createProgrammeSchema,
   stockMovementSchema,
+  updateConsultationSchema,
   updateOrgSettingsSchema,
   updatePolicySchema,
   updateProgrammeStageSchema,
@@ -15,7 +17,10 @@ import {
 
 export async function handlePostOperations(
   req: Request,
-  deps?: { supabaseClient?: SupabaseClient | null },
+  deps?: {
+    supabaseClient?: SupabaseClient | null;
+    supabaseAdmin?: SupabaseClient | null;
+  },
 ) {
   if (!verifySameOrigin(req)) {
     return jsonSecure({ error: 'Cross-origin request blocked.' }, { status: 403 });
@@ -83,7 +88,46 @@ export async function handlePostOperations(
       .select('*')
       .single();
     if (error || !data) return jsonSecure({ error: 'Unable to save consultation.' }, { status: 500 });
+    await recordAuditEvent({
+      actorId: auth.ctx.userId,
+      actorRole: auth.ctx.role,
+      action: 'consultations.create',
+      resourceType: 'consultations',
+      resourceId: String(data.id),
+      headers: req.headers,
+    });
     return jsonSecure({ consultation: data }, { status: 201 });
+  }
+
+  if (opKind === 'consultation_status') {
+    const auth = await requireRole(STAFF_ROLES, deps?.supabaseClient);
+    if (!auth.ok) return jsonSecure({ error: auth.error }, { status: auth.status });
+    const v = updateConsultationSchema.safeParse(payload);
+    if (!v.success) {
+      return jsonSecure(
+        { error: v.error.issues[0]?.message ?? 'Invalid consultation status.' },
+        { status: 422 },
+      );
+    }
+    const { data, error } = await auth.ctx.supabase
+      .from('consultations')
+      .update({ status: v.data.status })
+      .eq('id', v.data.id)
+      .select('*')
+      .single();
+    if (error || !data) {
+      return jsonSecure({ error: 'Consultation not found.' }, { status: 404 });
+    }
+    await recordAuditEvent({
+      actorId: auth.ctx.userId,
+      actorRole: auth.ctx.role,
+      action: 'consultations.update_status',
+      resourceType: 'consultations',
+      resourceId: String(v.data.id),
+      metadata: { status: v.data.status },
+      headers: req.headers,
+    });
+    return jsonSecure({ consultation: data });
   }
 
   if (opKind === 'policy_status') {
@@ -121,28 +165,63 @@ export async function handlePostOperations(
     if (!v.success) {
       return jsonSecure({ error: v.error.issues[0]?.message ?? 'Invalid stock movement.' }, { status: 422 });
     }
-    const { data: item } = await auth.ctx.supabase
-      .from('stock_items')
-      .select('id, available')
-      .eq('id', v.data.stock_item_id)
-      .single();
-    if (!item) return jsonSecure({ error: 'Stock item not found.' }, { status: 404 });
+    const admin =
+      deps && 'supabaseAdmin' in deps
+        ? deps.supabaseAdmin
+        : createSupabaseAdminClient();
+    if (!admin) {
+      return jsonSecure(
+        { error: 'Stock transaction backend is not configured.' },
+        { status: 503 },
+      );
+    }
 
-    const delta = v.data.movement_type === 'Issue' ? -v.data.quantity : v.data.quantity;
-    const nextQty = Math.max(0, (item.available ?? 0) + delta);
+    // The RPC locks the stock row, checks finance membership, validates the
+    // movement, updates inventory, and writes the movement in one transaction.
+    const { data, error } = await admin.schema('private').rpc(
+      'record_stock_movement',
+      {
+        p_stock_item_id: v.data.stock_item_id,
+        p_movement_type: v.data.movement_type,
+        p_quantity: v.data.quantity,
+        p_reason: v.data.reason,
+        p_actor_id: auth.ctx.userId,
+      },
+    );
 
-    const { error: moveErr } = await auth.ctx.supabase
-      .from('stock_movements')
-      .insert({ ...v.data, actor_id: auth.ctx.userId });
-    if (moveErr) return jsonSecure({ error: 'Unable to log stock movement.' }, { status: 500 });
+    if (error) {
+      const code =
+        typeof error === 'object' && error && 'code' in error
+          ? String(error.code)
+          : '';
+      if (code === '42501') {
+        return jsonSecure(
+          { error: 'Insufficient permissions for stock movements.' },
+          { status: 403 },
+        );
+      }
+      if (code === 'P0002') {
+        return jsonSecure({ error: 'Stock item not found.' }, { status: 404 });
+      }
+      if (code === 'P0003') {
+        return jsonSecure(
+          { error: 'Issue quantity exceeds available stock.' },
+          { status: 409 },
+        );
+      }
+      return jsonSecure(
+        { error: 'Unable to record stock movement.' },
+        { status: 500 },
+      );
+    }
 
-    const { data: updated, error: updErr } = await auth.ctx.supabase
-      .from('stock_items')
-      .update({ available: nextQty, updated_at: new Date().toISOString() })
-      .eq('id', v.data.stock_item_id)
-      .select('*')
-      .single();
-    if (updErr) return jsonSecure({ error: 'Unable to update stock level.' }, { status: 500 });
+    const updated = Array.isArray(data) ? data[0] : data;
+    if (!updated || typeof updated !== 'object') {
+      return jsonSecure(
+        { error: 'Unable to load the updated stock level.' },
+        { status: 500 },
+      );
+    }
 
     await recordAuditEvent({
       actorId: auth.ctx.userId,
@@ -152,6 +231,7 @@ export async function handlePostOperations(
       resourceId: String(v.data.stock_item_id),
       metadata: { movement_type: v.data.movement_type, quantity: v.data.quantity },
       headers: req.headers,
+      supabaseAdmin: admin,
     });
     return jsonSecure({ stockItem: updated }, { status: 201 });
   }

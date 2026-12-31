@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { recordAuditEvent } from '@/lib/audit';
 import { requireRole, STAFF_ROLES } from '@/lib/auth/rbac';
 import { applySecurityHeaders, jsonSecure } from '@/lib/security/headers';
-import { suppressSmallCount } from '@/lib/security/k-anonymity';
+import { maskSmallCounts, suppressSmallCount } from '@/lib/security/k-anonymity';
 import { buildSafeCsv } from '@/lib/security/sanitize';
 
 export async function handleGetSafeExport(
@@ -27,6 +27,10 @@ export async function handleGetSafeExport(
     auth.ctx.supabase.from('needs').select('kind, stage'),
   ]);
 
+  if (settingsRes.error || actsRes.error || needsRes.error) {
+    return jsonSecure({ error: 'Unable to build the requested export.' }, { status: 500 });
+  }
+
   const orgCode = settingsRes.data?.org_code ?? 'ORG-ROHANG';
   const acts = actsRes.data ?? [];
   const needs = needsRes.data ?? [];
@@ -37,31 +41,52 @@ export async function handleGetSafeExport(
     for (const n of needs) {
       byKind.set(n.kind, (byKind.get(n.kind) ?? 0) + 1);
     }
+    const categoryEntries = Array.from(byKind.entries());
+    const maskedCategoryCounts = maskSmallCounts(
+      categoryEntries.map(([, count]) => count),
+    );
     csv = buildSafeCsv([
       ['Metric', 'Category', 'Value', 'Note'],
-      ['Needs total', 'All', needs.length, 'No personal details included'],
-      ['Needs resolved', 'Stage 4', needs.filter((n) => n.stage === 4).length, 'Aggregate count'],
-      ...Array.from(byKind.entries()).map(([k, count]) => [
+      [
+        'Needs total',
+        'All',
+        suppressSmallCount(needs.length),
+        'No personal details included',
+      ],
+      [
+        'Needs resolved',
+        'Stage 4',
+        suppressSmallCount(needs.filter((n) => n.stage === 4).length),
+        'Aggregate count',
+      ],
+      ...categoryEntries.map(([kind], index) => [
         'Needs by category',
-        k,
-        suppressSmallCount(count),
-        'Small counts (<5) masked',
+        kind,
+        maskedCategoryCounts[index] ?? '<5',
+        'Small counts (<5) masked; complementary suppression applied',
       ]),
     ]);
   } else {
+    const maskedActivityCounts = {
+      girls: maskSmallCounts(acts.map((x) => x.girls ?? 0)),
+      boys: maskSmallCounts(acts.map((x) => x.boys ?? 0)),
+      women: maskSmallCounts(acts.map((x) => x.women ?? 0)),
+      men: maskSmallCounts(acts.map((x) => x.men ?? 0)),
+      disability: maskSmallCounts(acts.map((x) => x.disability ?? 0)),
+    };
     csv = buildSafeCsv([
       ['Who', 'What sector', 'What activity', 'Where', 'When', 'Girls', 'Boys', 'Women', 'Men', 'With disability'],
-      ...acts.map((x) => [
+      ...acts.map((x, index) => [
         orgCode,
         x.sector,
         x.what,
         x.area ?? '',
         x.day,
-        suppressSmallCount(x.girls ?? 0),
-        suppressSmallCount(x.boys ?? 0),
-        suppressSmallCount(x.women ?? 0),
-        suppressSmallCount(x.men ?? 0),
-        suppressSmallCount(x.disability ?? 0),
+        maskedActivityCounts.girls[index] ?? '<5',
+        maskedActivityCounts.boys[index] ?? '<5',
+        maskedActivityCounts.women[index] ?? '<5',
+        maskedActivityCounts.men[index] ?? '<5',
+        maskedActivityCounts.disability[index] ?? '<5',
       ]),
     ]);
   }

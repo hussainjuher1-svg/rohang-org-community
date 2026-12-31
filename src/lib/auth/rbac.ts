@@ -48,10 +48,19 @@ export async function requireRole(
   allowedRoles: ReadonlyArray<MemberRole>,
   injectedClient?: SupabaseClient | null,
 ): Promise<AuthCheckResult> {
-  const supabase =
-    injectedClient !== undefined
-      ? injectedClient
-      : await createSupabaseServerClient();
+  let supabase: SupabaseClient | null;
+  try {
+    supabase =
+      injectedClient !== undefined
+        ? injectedClient
+        : await createSupabaseServerClient();
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Authentication backend is temporarily unavailable.',
+    };
+  }
 
   if (!supabase) {
     return {
@@ -61,51 +70,66 @@ export async function requireRole(
     };
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  try {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
 
-  if (authError || !user) {
+    if (authError || !user) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Authentication required.',
+      };
+    }
+
+    const { data: member, error: memberError } = await supabase
+      .from('members')
+      .select('role, active, display_name, position_title')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (memberError) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'Membership could not be verified.',
+      };
+    }
+    if (!member || !member.active) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Account does not have an active workspace membership.',
+      };
+    }
+
+    const role = member.role as MemberRole;
+    if (!allowedRoles.includes(role)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Insufficient permissions for this resource.',
+      };
+    }
+
+    return {
+      ok: true,
+      ctx: {
+        userId: user.id,
+        email: user.email ?? null,
+        role,
+        displayName: member.display_name || user.email || 'Team member',
+        positionTitle: member.position_title || role,
+        supabase,
+      },
+    };
+  } catch {
     return {
       ok: false,
-      status: 401,
-      error: 'Authentication required.',
+      status: 503,
+      error: 'Authentication backend is temporarily unavailable.',
     };
   }
-
-  const { data: member, error: memberError } = await supabase
-    .from('members')
-    .select('role, active, display_name, position_title')
-    .eq('user_id', user.id)
-    .maybeSingle();
-
-  if (memberError || !member || !member.active) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Account does not have an active workspace membership.',
-    };
-  }
-
-  const role = member.role as MemberRole;
-  if (!allowedRoles.includes(role)) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Insufficient permissions for this resource.',
-    };
-  }
-
-  return {
-    ok: true,
-    ctx: {
-      userId: user.id,
-      email: user.email ?? null,
-      role,
-      displayName: member.display_name || user.email || 'Team member',
-      positionTitle: member.position_title || role,
-      supabase,
-    },
-  };
 }

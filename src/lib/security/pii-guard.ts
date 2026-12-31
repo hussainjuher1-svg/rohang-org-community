@@ -35,7 +35,10 @@ function countDigits(value: string): number {
  * before storing community intake, needs, or feedback records.
  */
 export function checkForDisallowedPii(input: string): PiiCheckResult {
-  const text = input.trim();
+  // Remove control and format characters before matching. Otherwise a payload such
+  // as a phone number split by NUL or a scheme split by a zero-width character can
+  // evade the guard and be reconstructed by the database cleaning function.
+  const text = input.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
   if (!text) return { safe: true };
 
   if (UNSAFE_SCHEME_RE.test(text)) {

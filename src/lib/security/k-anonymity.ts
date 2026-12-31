@@ -23,12 +23,14 @@ export interface OrgShareSettings {
   readinessLabels: string[];
 }
 
+export type SuppressedCount = number | string;
+
 export interface SanitizedPartnerSummary {
   orgCode: string;
   orgName: string;
   profile: {
-    blocksCovered: number;
-    sectorsCovered: number;
+    blocksCovered: SuppressedCount;
+    sectorsCovered: SuppressedCount;
   } | null;
   attendanceBySector: Array<{
     sector: string;
@@ -59,6 +61,40 @@ export function suppressSmallCount(count: number): string {
   return String(normalized);
 }
 
+function suppressProfileCount(count: number): SuppressedCount {
+  return count > 0 && count < 5 ? '<5' : count;
+}
+
+/**
+ * Suppresses small cells and, when a single small cell could be recovered by
+ * subtracting the other disclosed cells from a total, suppresses a complementary
+ * cell as well. A zero is used only when there is no positive complement: leaving
+ * every other cell exact can still reveal a small cell when a total is published.
+ */
+export function maskSmallCounts(counts: number[]): string[] {
+  const normalized = counts.map((count) =>
+    Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0,
+  );
+  const masked = normalized.map(suppressSmallCount);
+  const smallIndexes = normalized
+    .map((count, index) => ({ count, index }))
+    .filter(({ count }) => count > 0 && count < 5)
+    .map(({ index }) => index);
+
+  if (smallIndexes.length === 1 && normalized.length > 1) {
+    const smallIndex = smallIndexes[0];
+    const positiveComplement = normalized.findIndex(
+      (count, index) => index !== smallIndex && count > 0,
+    );
+    const complementIndex =
+      positiveComplement >= 0
+        ? positiveComplement
+        : normalized.findIndex((_, index) => index !== smallIndex);
+    if (complementIndex >= 0) masked[complementIndex] = '<5';
+  }
+  return masked;
+}
+
 /**
  * Builds an aggregate-only, partner-safe summary that never exposes case narratives,
  * case codes, safeguarding reports, or small identifiable counts.
@@ -75,21 +111,32 @@ export function buildPartnerSummary(opts: {
   );
   const sectors = [...new Set(activities.map((a) => a.sector).filter(Boolean))];
 
-  const attendanceBySector = settings.shareActivity
-    ? sectors.map((sector) => {
-        const rows = activities.filter((a) => a.sector === sector);
-        const sum = (pick: (r: PartnerActivityRow) => number) =>
-          rows.reduce((acc, r) => acc + Math.max(0, pick(r) || 0), 0);
-        return {
-          sector,
-          girls: suppressSmallCount(sum((r) => r.girls)),
-          boys: suppressSmallCount(sum((r) => r.boys)),
-          women: suppressSmallCount(sum((r) => r.women)),
-          men: suppressSmallCount(sum((r) => r.men)),
-          disability: suppressSmallCount(sum((r) => r.disability)),
-        };
-      })
-    : null;
+  let attendanceBySector: SanitizedPartnerSummary['attendanceBySector'] = null;
+  if (settings.shareActivity) {
+    const rows = sectors.map((sector) =>
+      activities.filter((activity) => activity.sector === sector),
+    );
+    const sum = (rowsForSector: PartnerActivityRow[], pick: (row: PartnerActivityRow) => number) =>
+      rowsForSector.reduce((acc, row) => acc + Math.max(0, pick(row) || 0), 0);
+    const fields = ['girls', 'boys', 'women', 'men', 'disability'] as const;
+    const maskedByField = Object.fromEntries(
+      fields.map((field) => [
+        field,
+        maskSmallCounts(
+          rows.map((rowsForSector) => sum(rowsForSector, (row) => row[field])),
+        ),
+      ]),
+    ) as Record<(typeof fields)[number], string[]>;
+
+    attendanceBySector = sectors.map((sector, index) => ({
+      sector,
+      girls: maskedByField.girls[index] ?? '<5',
+      boys: maskedByField.boys[index] ?? '<5',
+      women: maskedByField.women[index] ?? '<5',
+      men: maskedByField.men[index] ?? '<5',
+      disability: maskedByField.disability[index] ?? '<5',
+    }));
+  }
 
   let openNeedsByKind: SanitizedPartnerSummary['openNeedsByKind'] = null;
   if (settings.shareNeeds) {
@@ -99,19 +146,23 @@ export function buildPartnerSummary(opts: {
         counts.set(need.kind, (counts.get(need.kind) ?? 0) + 1);
       }
     }
-    openNeedsByKind = [...counts.entries()].map(([kind, total]) => ({
+    const entries = [...counts.entries()];
+    const masked = maskSmallCounts(entries.map(([, count]) => count));
+    openNeedsByKind = entries.map(([kind], index) => ({
       kind,
-      count: suppressSmallCount(total),
+      count: masked[index] ?? '<5',
     }));
   }
 
   return {
     orgCode: settings.orgCode,
     orgName: settings.orgName,
-    profile: settings.shareProfile
+    // Blocks and sectors are derived from activity rows. If activity sharing is
+    // disabled, do not expose those counts through the profile as a side channel.
+    profile: settings.shareProfile && settings.shareActivity
       ? {
-          blocksCovered: blocks.size,
-          sectorsCovered: sectors.length,
+          blocksCovered: suppressProfileCount(blocks.size),
+          sectorsCovered: suppressProfileCount(sectors.length),
         }
       : null,
     attendanceBySector,

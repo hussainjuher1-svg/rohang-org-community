@@ -174,11 +174,31 @@ export const updateProgrammeStageSchema = z
 export const createConsultationSchema = z
   .object({
     topic: z.string().trim().min(2).max(140).superRefine(noPiiRefine),
-    method: z.string().trim().min(2).max(100),
-    participant_group: z.string().trim().min(2).max(100),
-    participant_count: z.number().int().min(0).max(50000),
+    method: z.string().trim().min(2).max(100).superRefine(noPiiRefine),
+    participant_group: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100)
+      .superRefine(noPiiRefine),
+    participant_count: z
+      .number()
+      .int()
+      .min(0)
+      .max(50000)
+      .refine(
+        (count) => count === 0 || count >= 5,
+        'Use 0 for an undisclosed count or at least 5 participants; smaller groups must be suppressed.',
+      ),
     signal: z.string().trim().min(2).max(500).superRefine(noPiiRefine),
     decision: z.string().trim().min(2).max(500).superRefine(noPiiRefine),
+  })
+  .strict();
+
+export const updateConsultationSchema = z
+  .object({
+    id: z.number().int().positive(),
+    status: z.enum(['Planned', 'In review', 'Action underway', 'Completed']),
   })
   .strict();
 

@@ -14,7 +14,44 @@ export async function handlePostCheck(
     return jsonSecure({ error: 'Cross-origin request blocked.' }, { status: 403 });
   }
 
+  const admin =
+    deps && 'supabaseAdmin' in deps
+      ? deps.supabaseAdmin
+      : createSupabaseAdminClient();
   const parsedBody = await parseSafeJsonBody(req, 1024);
+  if (!parsedBody.ok && !admin) {
+    return jsonSecure({ error: parsedBody.error }, { status: parsedBody.status });
+  }
+  if (!admin) {
+    return jsonSecure(
+      { error: 'Database backend is not configured.' },
+      { status: 503 },
+    );
+  }
+  const rl = await consumeRateLimit({
+    ip: extractClientIp(req.headers),
+    action: 'check_need',
+    limit: 30,
+    windowSeconds: 3600,
+    supabaseAdmin: admin,
+  });
+  if (!rl.allowed) {
+    return jsonSecure(
+      {
+        error: rl.unavailable
+          ? 'Rate limiting is temporarily unavailable. Please try again later.'
+          : 'Too many lookups. Please wait before trying again.',
+      },
+      {
+        status: rl.unavailable ? 503 : 429,
+        headers: {
+          'Retry-After': String(rl.retryAfterSeconds),
+          'X-RateLimit-Remaining': '0',
+        },
+      },
+    );
+  }
+
   if (!parsedBody.ok) {
     return jsonSecure({ error: parsedBody.error }, { status: parsedBody.status });
   }
@@ -24,39 +61,6 @@ export async function handlePostCheck(
     return jsonSecure(
       { error: validated.error.issues[0]?.message ?? 'Invalid reference code.' },
       { status: 422 },
-    );
-  }
-
-  const admin =
-    deps && 'supabaseAdmin' in deps
-      ? deps.supabaseAdmin
-      : createSupabaseAdminClient();
-
-  const rl = await consumeRateLimit({
-    ip: extractClientIp(req.headers),
-    action: 'check_need',
-    limit: 30,
-    windowSeconds: 3600,
-    supabaseAdmin: admin,
-  });
-
-  if (!rl.allowed) {
-    return jsonSecure(
-      { error: 'Too many lookups. Please wait before trying again.' },
-      {
-        status: 429,
-        headers: {
-          'Retry-After': String(rl.retryAfterSeconds),
-          'X-RateLimit-Remaining': '0',
-        },
-      },
-    );
-  }
-
-  if (!admin) {
-    return jsonSecure(
-      { error: 'Database backend is not configured.' },
-      { status: 503 },
     );
   }
 

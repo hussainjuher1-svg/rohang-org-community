@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppearanceSettings } from '@/components/AppearanceSettings';
 import { AuthGate, type SignedInUser } from '@/components/AuthGate';
 import { CommunityPortal } from '@/components/CommunityPortal';
 import { EditorialSelectEnhancer } from '@/components/EditorialSelectEnhancer';
@@ -15,7 +16,6 @@ export default function HomePage() {
   const [user, setUser] = useState<SignedInUser | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [veilTime, setVeilTime] = useState<string | null>(null);
-  const [dark, setDark] = useState(false);
   const [toast, setToast] = useState('');
   const lastEscRef = useRef(0);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -34,27 +34,6 @@ export default function HomePage() {
       new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     );
   }, []);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('ow-theme');
-      if (saved === 'd') {
-        setDark(true);
-        document.documentElement.classList.add('dark');
-      }
-    } catch {
-      // Ignore storage failures
-    }
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-    try {
-      localStorage.setItem('ow-theme', dark ? 'd' : 'l');
-    } catch {
-      // Ignore storage failures
-    }
-  }, [dark]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -137,13 +116,20 @@ export default function HomePage() {
 
       {side === 'team' &&
         (user || demoMode ? (
-          <TeamWorkspace
+          <AppearanceSettings
             user={user}
             demoMode={demoMode}
-            onSignOut={signOut}
             onHide={hideScreen}
-            onToast={showToast}
-          />
+            onSignOut={signOut}
+          >
+            <TeamWorkspace
+              user={user}
+              demoMode={demoMode}
+              onSignOut={signOut}
+              onHide={hideScreen}
+              onToast={showToast}
+            />
+          </AppearanceSettings>
         ) : (
           <AuthGate
             title="Team sign in"
@@ -160,11 +146,18 @@ export default function HomePage() {
 
       {side === 'partner' &&
         (user ? (
-          <PartnerPortal
-            onBack={() => setSide('entry')}
+          <AppearanceSettings
+            user={user}
+            demoMode={demoMode}
+            onHide={hideScreen}
             onSignOut={signOut}
-            onToast={showToast}
-          />
+          >
+            <PartnerPortal
+              onBack={() => setSide('entry')}
+              onSignOut={signOut}
+              onToast={showToast}
+            />
+          </AppearanceSettings>
         ) : (
           <AuthGate
             title="Partner sign in"
@@ -177,25 +170,6 @@ export default function HomePage() {
             onToast={showToast}
           />
         ))}
-
-      <button
-        type="button"
-        className="v9theme"
-        onClick={() => setDark((d) => !d)}
-        aria-label="Switch light or dark"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle
-            cx="12"
-            cy="12"
-            r="9"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          />
-          <path d="M12 3a9 9 0 0 1 0 18z" />
-        </svg>
-      </button>
 
       {toast && (
         <div

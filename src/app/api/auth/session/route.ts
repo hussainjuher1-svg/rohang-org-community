@@ -40,17 +40,17 @@ export async function POST(req: Request) {
     return jsonSecure({ error: 'Cross-origin request blocked.' }, { status: 403 });
   }
 
+  const admin = createSupabaseAdminClient();
   const parsed = await parseSafeJsonBody(req, 2048);
-  if (!parsed.ok) {
+  if (!parsed.ok && !admin) {
     return jsonSecure({ error: parsed.error }, { status: parsed.status });
   }
-
-  const creds = loginSchema.safeParse(parsed.data);
-  if (!creds.success) {
-    return jsonSecure({ error: 'Valid email and password are required.' }, { status: 422 });
+  if (!admin) {
+    return jsonSecure(
+      { error: 'Rate limiting backend is not configured.' },
+      { status: 503 },
+    );
   }
-
-  const admin = createSupabaseAdminClient();
   const rl = await consumeRateLimit({
     ip: extractClientIp(req.headers),
     action: 'auth_login',
@@ -61,12 +61,25 @@ export async function POST(req: Request) {
 
   if (!rl.allowed) {
     return jsonSecure(
-      { error: 'Too many sign-in attempts. Please wait 15 minutes.' },
       {
-        status: 429,
+        error: rl.unavailable
+          ? 'Rate limiting is temporarily unavailable. Please try again later.'
+          : 'Too many sign-in attempts. Please wait 15 minutes.',
+      },
+      {
+        status: rl.unavailable ? 503 : 429,
         headers: { 'Retry-After': String(rl.retryAfterSeconds) },
       },
     );
+  }
+
+  if (!parsed.ok) {
+    return jsonSecure({ error: parsed.error }, { status: parsed.status });
+  }
+
+  const creds = loginSchema.safeParse(parsed.data);
+  if (!creds.success) {
+    return jsonSecure({ error: 'Valid email and password are required.' }, { status: 422 });
   }
 
   const supabase = await createSupabaseServerClient();
@@ -79,7 +92,7 @@ export async function POST(req: Request) {
     password: creds.data.password,
   });
 
-  if (error || !data.user) {
+  if (error || !data.user || !data.session) {
     await recordAuditEvent({
       actorId: null,
       actorRole: 'anonymous',

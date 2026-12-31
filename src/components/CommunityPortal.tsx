@@ -1,6 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  FileText,
+  House,
+  Shield,
+  Stethoscope,
+  Utensils,
+} from 'lucide-react';
 import { FEEDBACK_KINDS, NEED_TYPES } from '@/lib/validation/schemas';
 
 interface NoticeItem {
@@ -31,7 +39,7 @@ const BN: Record<string, string> = {
 };
 
 const STAGES = ['Received', 'Sent on', 'With service', 'Accepted', 'Done'];
-const KIND_ICONS = ['🩺', '🛡️', '🏠', '🍚', '📚', '📄'];
+const KIND_ICONS = [Stethoscope, Shield, House, Utensils, BookOpen, FileText];
 
 export function CommunityPortal(props: {
   onBack: () => void;
@@ -151,14 +159,18 @@ export function CommunityPortal(props: {
   }
 
   return (
-    <div className="portal">
+    <div className="portal" lang={bn ? 'bn' : undefined}>
       <div className="prow">
         <button type="button" onClick={props.onBack}>
           {t('Back')}
         </button>
         <div className="row">
-          <button type="button" onClick={() => setBn((v) => !v)}>
-            বাংলা / English
+          <button
+            type="button"
+            aria-pressed={bn}
+            onClick={() => setBn((v) => !v)}
+          >
+            <span lang="bn">বাংলা</span> / English
           </button>
           <button type="button" onClick={props.onHide}>
             {t('Hide screen')}
@@ -185,17 +197,20 @@ export function CommunityPortal(props: {
       <form className="box" onSubmit={submitAsk}>
         <h2>{t('Ask for help')}</h2>
         <div className="pics">
-          {NEED_TYPES.map((item, idx) => (
-            <button
-              type="button"
-              key={item}
-              className={kind === item ? 'on' : ''}
-              onClick={() => setKind(item)}
-            >
-              <span aria-hidden="true">{KIND_ICONS[idx]}</span>
-              <span>{t(item)}</span>
-            </button>
-          ))}
+          {NEED_TYPES.map((item, idx) => {
+            const Icon = KIND_ICONS[idx] ?? Stethoscope;
+            return (
+              <button
+                type="button"
+                key={item}
+                className={kind === item ? 'on' : ''}
+                onClick={() => setKind(item)}
+              >
+                <Icon aria-hidden="true" size={20} strokeWidth={1.7} />
+                <span>{t(item)}</span>
+              </button>
+            );
+          })}
         </div>
         <input
           value={area}
