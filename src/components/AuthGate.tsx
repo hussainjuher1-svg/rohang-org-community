@@ -50,6 +50,28 @@ export function AuthGate(props: {
         </button>
       </div>
       <form className="box" onSubmit={submit}>
+        <svg className="v7mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path
+            d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+            fill="#25231f"
+            transform="rotate(0 16 16)"
+          />
+          <path
+            d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+            fill="#c4573b"
+            transform="rotate(90 16 16)"
+          />
+          <path
+            d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+            fill="#25231f"
+            transform="rotate(180 16 16)"
+          />
+          <path
+            d="M2 14C2 7.4 7.4 2 14 2h1v9a4 4 0 0 1-4 4H2z"
+            fill="#25231f"
+            transform="rotate(270 16 16)"
+          />
+        </svg>
         <h1>{props.title}</h1>
         <p className="sub">{props.subtitle}</p>
         <input

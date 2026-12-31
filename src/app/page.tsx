@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthGate, type SignedInUser } from '@/components/AuthGate';
 import { CommunityPortal } from '@/components/CommunityPortal';
+import { EditorialSelectEnhancer } from '@/components/EditorialSelectEnhancer';
 import { PartnerPortal } from '@/components/PartnerPortal';
 import { PublicShowcase } from '@/components/PublicShowcase';
 import { TeamWorkspace } from '@/components/TeamWorkspace';
@@ -214,6 +215,8 @@ export default function HomePage() {
           {toast}
         </div>
       )}
+
+      <EditorialSelectEnhancer />
     </>
   );
 }
